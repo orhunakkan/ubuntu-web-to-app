@@ -27,6 +27,7 @@ CSS = """
 .swatches { padding: 8px 12px; }
 .swatch { min-width: 20px; min-height: 20px; border-radius: 10px; box-shadow: inset 0 0 0 1px alpha(currentColor, 0.3); }
 .swatch-button.selected { box-shadow: 0 0 0 2px @accent_color; }
+.swatch.none { background-image: linear-gradient(135deg, transparent 44%, alpha(currentColor, 0.75) 44%, alpha(currentColor, 0.75) 56%, transparent 56%); }
 """ + "".join(f".swatch.c{hex_color[1:]} {{ background-color: {hex_color}; }}\n" for hex_color, _ in icons.SWATCHES)
 
 
@@ -86,6 +87,8 @@ class EditorDialog(Adw.Dialog):
         self._setting_name = False
         self._auto_selecting = False
         self.letters_auto = app is None or app.icon.source != "letter"
+        # The shape a color swatch brings back after No Background.
+        self.plate_shape = self.style.shape if self.style.shape != "none" else "rounded"
 
         self.toasts = Adw.ToastOverlay()
         toolbar = Adw.ToolbarView()
@@ -223,16 +226,17 @@ class EditorDialog(Adw.Dialog):
         swatches = Gtk.Box(spacing=4, halign=Gtk.Align.START)
         swatches.add_css_class("swatches")
         self.swatches: dict[str, Gtk.Button] = {}
-        for color, name in icons.SWATCHES:
+        # "none" comes first: it turns the background off (Shape: No Background).
+        for color, name in (("none", "No Background"), *icons.SWATCHES):
             swatch = Gtk.Button(tooltip_text=name, valign=Gtk.Align.CENTER)
             swatch.update_property([Gtk.AccessibleProperty.LABEL], [name])
             dot = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
             dot.add_css_class("swatch")
-            dot.add_css_class(f"c{color[1:]}")
+            dot.add_css_class("none" if color == "none" else f"c{color[1:]}")
             swatch.set_child(dot)
             for css_class in ("flat", "circular", "swatch-button"):
                 swatch.add_css_class(css_class)
-            swatch.connect("clicked", lambda b, c=color: self.color_button.set_rgba(rgba(c)))
+            swatch.connect("clicked", lambda b, c=color: self._on_swatch(c))
             swatches.append(swatch)
             self.swatches[color] = swatch
         self.swatch_row = Adw.PreferencesRow(activatable=False, focusable=False, child=swatches)
@@ -421,14 +425,14 @@ class EditorDialog(Adw.Dialog):
         self.letter_row.set_visible(letter)
         no_plate = style.shape == "none"
         self.color_row.set_visible(letter or not no_plate)
-        self.swatch_row.set_visible(self.color_row.get_visible())
         self.color_row.set_title("Letter Color" if letter and no_plate else "Background")
         self._mark_swatch()
         self._syncing = False
 
     def _mark_swatch(self) -> None:
+        current = "none" if self.style.shape == "none" else self.style.background.lower()
         for color, swatch in self.swatches.items():
-            if color == self.style.background.lower():
+            if color == current:
                 swatch.add_css_class("selected")
             else:
                 swatch.remove_css_class("selected")
@@ -437,6 +441,19 @@ class EditorDialog(Adw.Dialog):
         if self._syncing:
             return
         self.style.shape = list(SHAPE_LABELS)[row.get_selected()]
+        if self.style.shape != "none":
+            self.plate_shape = self.style.shape
+        self._sync_controls()
+        self._update_preview()
+
+    def _on_swatch(self, color: str) -> None:
+        """No Background turns the plate off; a color sets it and brings the shape back."""
+        if color == "none":
+            self.style.shape = "none"
+        else:
+            self.style.background = color
+            if self.style.shape == "none":
+                self.style.shape = self.plate_shape
         self._sync_controls()
         self._update_preview()
 

@@ -38,7 +38,8 @@ its launcher, so GNOME always shows the right icon, and draws that icon at
 - **Icon look**: rounded square, circle, square or no background; a
   background in one click from eleven colours (white, dark and GNOME's blue,
   teal, green, yellow, orange, red, pink, purple and slate), or any colour from
-  the colour picker; the picture's size inside the shape (20–160%). Empty
+  the colour picker, or none at all with the crossed-out swatch first in the
+  row; the picture's size inside the shape (20–160%). Empty
   borders are trimmed so every icon sits the same way, and tiny favicons are
   enlarged without turning into a blur.
 - **Live dock preview** on a dark and a light background.
