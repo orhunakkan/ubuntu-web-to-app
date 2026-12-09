@@ -24,6 +24,11 @@ SHAPES = ("rounded", "circle", "square", "none")
 
 # Backgrounds offered for letter icons, picked from the name so each app differs.
 LETTER_COLORS = ("#3584e4", "#2190a4", "#3a944a", "#c88800", "#ed5b00", "#e62d42", "#d56199", "#9141ac", "#6f8396")
+# One-click backgrounds in the editor: white, dark, then the letter colors.
+SWATCHES = (
+    ("#ffffff", "White"), ("#241f31", "Dark"),
+    *zip(LETTER_COLORS, ("Blue", "Teal", "Green", "Yellow", "Orange", "Red", "Pink", "Purple", "Slate"), strict=True),
+)
 
 
 def load_image(data: bytes) -> Image.Image:

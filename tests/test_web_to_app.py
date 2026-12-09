@@ -183,6 +183,12 @@ class Render(unittest.TestCase):
         self.assertEqual(style.letter, "M")
         self.assertIn(style.background, icons.LETTER_COLORS)
         self.assertEqual(icons.contrast_text("#ffffff"), "#1e1e1e")
+
+    def test_swatches_offer_every_letter_color(self):
+        colors = [color for color, _ in icons.SWATCHES]
+        self.assertEqual(colors[:2], ["#ffffff", "#241f31"])
+        self.assertEqual(colors[2:], list(icons.LETTER_COLORS))
+        self.assertEqual(len(set(name for _, name in icons.SWATCHES)), len(icons.SWATCHES))
         self.assertEqual(icons.contrast_text("#3584e4"), "#ffffff")
 
     def test_suggestions(self):

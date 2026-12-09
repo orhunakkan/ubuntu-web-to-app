@@ -35,8 +35,10 @@ its launcher, so GNOME always shows the right icon, and draws that icon at
   suggests the app's name.
 - **Your own icon**: any PNG, SVG, JPEG, WebP, ICO or GIF from your computer,
   or letters on a coloured background.
-- **Icon look**: rounded square, circle, square or no background; any
-  background colour; the picture's size inside the shape (20–160%). Empty
+- **Icon look**: rounded square, circle, square or no background; a
+  background in one click from eleven colours (white, dark and GNOME's blue,
+  teal, green, yellow, orange, red, pink, purple and slate), or any colour from
+  the colour picker; the picture's size inside the shape (20–160%). Empty
   borders are trimmed so every icon sits the same way, and tiny favicons are
   enlarged without turning into a blur.
 - **Live dock preview** on a dark and a light background.

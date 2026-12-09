@@ -24,10 +24,10 @@ CSS = """
 .icon-tiles { padding: 6px; }
 .icon-tiles flowboxchild { border-radius: 12px; padding: 6px; }
 .tile-text { font-size: 22px; font-weight: 800; }
-.swatch { min-width: 18px; min-height: 18px; border-radius: 9px; box-shadow: inset 0 0 0 1px alpha(currentColor, 0.3); }
-.swatch.white { background-color: #ffffff; }
-.swatch.dark { background-color: #241f31; }
-"""
+.swatches { padding: 8px 12px; }
+.swatch { min-width: 20px; min-height: 20px; border-radius: 10px; box-shadow: inset 0 0 0 1px alpha(currentColor, 0.3); }
+.swatch-button.selected { box-shadow: 0 0 0 2px @accent_color; }
+""" + "".join(f".swatch.c{hex_color[1:]} {{ background-color: {hex_color}; }}\n" for hex_color, _ in icons.SWATCHES)
 
 
 def texture(image) -> Gdk.Texture:
@@ -217,19 +217,25 @@ class EditorDialog(Adw.Dialog):
         self.color_row = Adw.ActionRow(title="Background")
         self.color_button = Gtk.ColorDialogButton(dialog=Gtk.ColorDialog(with_alpha=False), valign=Gtk.Align.CENTER)
         self.color_button.connect("notify::rgba", self._on_color)
-        swatches = Gtk.Box(spacing=6, valign=Gtk.Align.CENTER)
-        for color in ("#ffffff", "#241f31"):
-            swatch = Gtk.Button(tooltip_text="White" if color == "#ffffff" else "Dark", valign=Gtk.Align.CENTER)
+        self.color_row.add_suffix(self.color_button)
+
+        # The one-click colors get a row of their own: they don't fit beside the title.
+        swatches = Gtk.Box(spacing=4, halign=Gtk.Align.START)
+        swatches.add_css_class("swatches")
+        self.swatches: dict[str, Gtk.Button] = {}
+        for color, name in icons.SWATCHES:
+            swatch = Gtk.Button(tooltip_text=name, valign=Gtk.Align.CENTER)
+            swatch.update_property([Gtk.AccessibleProperty.LABEL], [name])
             dot = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
             dot.add_css_class("swatch")
-            dot.add_css_class("white" if color == "#ffffff" else "dark")
+            dot.add_css_class(f"c{color[1:]}")
             swatch.set_child(dot)
-            swatch.add_css_class("flat")
-            swatch.add_css_class("circular")
+            for css_class in ("flat", "circular", "swatch-button"):
+                swatch.add_css_class(css_class)
             swatch.connect("clicked", lambda b, c=color: self.color_button.set_rgba(rgba(c)))
             swatches.append(swatch)
-        self.color_row.add_suffix(swatches)
-        self.color_row.add_suffix(self.color_button)
+            self.swatches[color] = swatch
+        self.swatch_row = Adw.PreferencesRow(activatable=False, focusable=False, child=swatches)
 
         self.size_row = Adw.ActionRow(title="Size", subtitle="How much of the shape the picture fills")
         self.size_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 20, 160, 1)
@@ -247,6 +253,7 @@ class EditorDialog(Adw.Dialog):
         group.add(self.shape_row)
         group.add(self.letter_row)
         group.add(self.color_row)
+        group.add(self.swatch_row)
         group.add(self.size_row)
         return group
 
@@ -414,8 +421,17 @@ class EditorDialog(Adw.Dialog):
         self.letter_row.set_visible(letter)
         no_plate = style.shape == "none"
         self.color_row.set_visible(letter or not no_plate)
+        self.swatch_row.set_visible(self.color_row.get_visible())
         self.color_row.set_title("Letter Color" if letter and no_plate else "Background")
+        self._mark_swatch()
         self._syncing = False
+
+    def _mark_swatch(self) -> None:
+        for color, swatch in self.swatches.items():
+            if color == self.style.background.lower():
+                swatch.add_css_class("selected")
+            else:
+                swatch.remove_css_class("selected")
 
     def _on_shape(self, row, _) -> None:
         if self._syncing:
@@ -428,6 +444,7 @@ class EditorDialog(Adw.Dialog):
         if self._syncing:
             return
         self.style.background = hex_of(button.get_rgba())
+        self._mark_swatch()
         self._update_preview()
 
     def _on_size(self, scale) -> None:
