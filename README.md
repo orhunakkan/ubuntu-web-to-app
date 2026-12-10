@@ -105,20 +105,24 @@ button removes it, together with its sign-ins.
 
 ## What a web app can do
 
-- Back, forward and reload in the title bar; the menu has Go to Start Page,
-  Open in Browser, Copy Link, zoom and full screen.
-- Shortcuts: <kbd>Alt</kbd>+<kbd>←</kbd>/<kbd>→</kbd>, <kbd>Ctrl</kbd>+<kbd>R</kbd>
-  or <kbd>F5</kbd>, <kbd>Ctrl</kbd>+<kbd>+</kbd>/<kbd>-</kbd>/<kbd>0</kbd>,
-  <kbd>F11</kbd>, <kbd>Alt</kbd>+<kbd>Home</kbd>, and the mouse's back and
-  forward buttons.
-- Links that open a new tab stay in the app when they're on the same site and
-  open in your browser when they aren't. Sign-in pop-ups open in a small
-  window of their own. `mailto:` and other non-web links go to the app that
-  handles them.
-- Downloads go to your Downloads folder, with a notification when done.
-- Site notifications are allowed. Camera, microphone, screen sharing, location
-  and clipboard access are asked for each time the app starts.
-- Window size and zoom are remembered; light or dark follows your system.
+Each web app is a Google Chrome app window. This is what was checked with
+Chrome 159 on Ubuntu 26.04:
+
+- The title bar shows the site's icon, the page title and the minimize,
+  maximize and close buttons. There are no tabs, address bar, back or reload
+  buttons, and no menu.
+- Shortcuts: <kbd>Ctrl</kbd>+<kbd>R</kbd> or <kbd>F5</kbd> to reload,
+  <kbd>Alt</kbd>+<kbd>←</kbd>/<kbd>→</kbd> for back and forward,
+  <kbd>Ctrl</kbd>+<kbd>+</kbd>/<kbd>-</kbd>/<kbd>0</kbd> to zoom, and
+  <kbd>F11</kbd> for full screen.
+- A plain click on a link to another site opens it in the app window itself.
+  A <kbd>Ctrl</kbd>+click or middle click opens it in a normal Chrome window
+  that uses the app's own profile, not your default browser; the app window
+  stays as it was.
+- Downloads go straight to your Downloads folder without asking.
+- When a site asks for a permission, such as notifications, Chrome shows its
+  usual Allow/Block bubble. The answer is remembered for that app only.
+- The window opens at the size you last left it.
 
 ## Where things are kept
 
