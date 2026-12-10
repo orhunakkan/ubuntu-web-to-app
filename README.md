@@ -2,17 +2,18 @@
 
 ![Making a web app: the website's icons, a live preview on a dark and a light dock](docs/editor.png)
 
-Web to App turns any website into an app on Ubuntu: its own window, its own
-entry in the app grid, and a dock icon **you** choose. Type an address, pick
+Web to App turns any website into an app on Ubuntu: its own Google Chrome app
+window, its own entry in the app grid, and its own dock icon that **you**
+choose. Type an address, pick
 one of the website's icons (or your own picture, or a couple of letters), set
 its shape, background and size while a preview shows how it will look in the
 dock, and press Create.
 
 Web apps made by browsers often get the dock icon wrong: a blurry 16 px
 favicon, a dark logo that disappears on the dark dock, or the browser's icon
-instead of the site's. Web to App gives every web app an app ID that matches
-its launcher, so GNOME always shows the right icon, and draws that icon at
-512 px on a plate that reads well on a dark or a light dock.
+instead of the site's. Web to App writes each web app's launcher so it matches
+the window Chrome opens, so GNOME always shows the right icon, and draws that
+icon at 512 px on a plate that reads well on a dark or a light dock.
 
 ## Contents
 
@@ -46,24 +47,34 @@ its launcher, so GNOME always shows the right icon, and draws that icon at
 - **Change it later**: open the app in Web to App, adjust the icon, save. The
   dock picks up the new icon straight away.
 - **Pin to Dock** when the app is created.
-- Each web app keeps **its own sign-ins and site data**, separate from your
-  browser and from the other web apps.
+- Each web app has **its own Chrome profile**: its own sign-ins and site data,
+  separate from your everyday Chrome and from the other web apps.
 
 ![The list of web apps](docs/apps.png)
 
 ## Requirements
 
-Ubuntu 25.04 or later with GNOME (tested on Ubuntu 26.04). Everything it uses
-ships with a standard Ubuntu desktop:
+Ubuntu 25.04 or later with GNOME on Wayland (tested on Ubuntu 26.04 with
+Google Chrome 159).
 
 | Package | For |
 | --- | --- |
 | `python3` (3.11 or later), `python3-gi` | the program |
 | `gir1.2-gtk-4.0`, `gir1.2-adw-1` (libadwaita 1.6 or later) | the Web to App window |
-| `gir1.2-webkit2-4.1` | the web app windows (WebKitGTK) |
+| Google Chrome (`google-chrome-stable`) | the web app windows |
 | `python3-pil` | drawing icons |
 
-If any is missing, the installer says so and prints the `apt` command.
+If any is missing, the installer says so and prints the `apt` command. Google
+Chrome isn't in Ubuntu's archive; install Google's package with:
+
+```sh
+wget -O ~/Downloads/google-chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+sudo apt install ~/Downloads/google-chrome.deb
+```
+
+It also adds Google's repository, so Chrome updates with the rest of the
+system. The Snap and Flatpak versions of Chrome, and other browsers, aren't
+supported.
 
 ## Install
 
@@ -117,15 +128,15 @@ button removes it, together with its sign-ins.
 | `~/.local/share/web-to-app/apps/<app>/app.json` | name, address and icon settings |
 | `~/.local/share/web-to-app/apps/<app>/source.png` | the picture the icon is made from |
 | `~/.local/share/web-to-app/apps/<app>/icon-<hash>.png` | the finished 512 px icon |
-| `~/.local/share/web-to-app/apps/<app>/web/` | cookies and site storage |
-| `~/.cache/web-to-app/<app>/` | the site's cache |
+| `~/.local/share/web-to-app/apps/<app>/chrome/` | the app's Chrome profile: sign-ins, site data, permissions, window size |
+| `~/.cache/web-to-app/<app>/` | Chrome's disk cache for the app |
 | `~/.local/share/applications/io.github.orhunakkan.WebToApp.<app>.desktop` | the app's launcher |
 
 ## Command line
 
 ```text
 web-to-app                 open the Web to App window
-web-to-app run <app>       start a web app (what its launcher runs)
+web-to-app run <app>       start a web app in Google Chrome (what its launcher runs)
 web-to-app list            list your web apps
 web-to-app refresh         rewrite every web app's launcher
 web-to-app unregister      remove every launcher, keeping the apps' data
@@ -135,26 +146,55 @@ web-to-app unregister      remove every launcher, keeping the apps' data
 
 ## How it works
 
-GNOME decides which icon a window gets by matching the window's app ID to a
-`.desktop` file of the same name. Browser-made web apps often share the
-browser's app ID, or get one that doesn't match their launcher, so the dock
-shows the wrong icon or a generic one.
+GNOME decides which icon a window gets by matching the ID the window reports
+to the `StartupWMClass` of a launcher (or to a launcher's file name).
+Browser-made web apps often share the browser's ID, or get one that doesn't
+match their launcher, so the dock shows the wrong icon or a generic one.
 
-Here each web app is its own process, started as
-`web-to-app run <app>`, whose app ID is `io.github.orhunakkan.WebToApp.<app>`.
-Its launcher is `io.github.orhunakkan.WebToApp.<app>.desktop` and points at
-the app's icon file by full path. When you change the icon it is written under
-a new file name and the launcher is rewritten, so GNOME never shows a cached
-old picture.
+Each web app's launcher, `io.github.orhunakkan.WebToApp.<app>.desktop`, runs
+`web-to-app run <app>`. That replaces itself with Google Chrome in app mode
+(`--app=<address>`), using the app's own profile folder, so the window has no
+tabs or address bar and its sign-ins are its own.
 
-The web app window is a WebKitGTK view (GTK 3, WebKit2 4.1) with its own data
-folder; the Web to App window uses GTK 4 and libadwaita.
+On Wayland, Chrome names an app window after its address: the host, then the
+path with `/` turned into `_`, then the profile, as in
+`chrome-web.whatsapp.com__-Default` for `https://web.whatsapp.com/` or
+`chrome-teams.live.com__v2_-Default` for `https://teams.live.com/v2/`. The
+port, query and fragment aren't part of it. Web to App works out that same
+name from the app's address and writes it as the launcher's `StartupWMClass`,
+which is how GNOME matches the window to its icon. Because of this, two web
+apps can't have the same host and path: they would share one dock icon, so
+Web to App refuses to save the second one.
+
+The launcher points at the app's icon file by full path. When you change the
+icon it is written under a new file name and the launcher is rewritten, so
+GNOME never shows a cached old picture. The Web to App window itself uses
+GTK 4 and libadwaita.
 
 ## Troubleshooting
 
-**A website says the browser isn't supported.** The web app window is
-WebKit, the engine behind Safari. Most sites work, but a few only accept
-Chrome or Firefox.
+**Web to App says Chrome isn't installed.** Web apps open in Google Chrome.
+Install Google's package, then open the app again:
+
+```sh
+wget -O ~/Downloads/google-chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+sudo apt install ~/Downloads/google-chrome.deb
+```
+
+**The dock shows Chrome's icon instead of the app's.** Run
+`web-to-app refresh` to rewrite every launcher, then open the app again. If it
+keeps happening after a Chrome update, Chrome may have changed how it names
+app windows; compare the ID in the "Phase 0 results" of
+[PLAN-switch-to-chrome.md](PLAN-switch-to-chrome.md) with what Chrome reports
+now:
+
+```sh
+WAYLAND_DEBUG=1 google-chrome-stable --app=https://web.whatsapp.com/ --user-data-dir="$(mktemp -d)" 2>&1 | grep -m1 -o 'set_app_id([^)]*)'
+```
+
+**Updating from 1.x signs you out.** Version 1 ran web apps in WebKit, and its
+sign-ins can't be moved into Chrome. Installing 2.0 deletes the WebKit data,
+so sign in once in each app.
 
 **No icons were found.** Some sites turn away anything that isn't a full
 browser; Web to App still tries their standard icon files, but sometimes
@@ -177,7 +217,7 @@ launcher at the current copy. The installer does this for you.
 This removes the program, the Web to App launcher and every web app's
 launcher (and unpins them). Your web apps' settings, icons and sign-ins stay in
 `~/.local/share/web-to-app/apps`, so installing again brings them back; delete
-that folder to remove them too.
+that folder to remove them too. Google Chrome itself isn't removed.
 
 ## License
 
