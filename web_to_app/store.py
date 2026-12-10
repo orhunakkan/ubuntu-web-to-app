@@ -83,6 +83,10 @@ class WebApp:
         return self.dir / "source.png"
 
     @property
+    def profile_dir(self) -> Path:
+        return self.dir / "chrome"
+
+    @property
     def web_data_dir(self) -> Path:
         return self.dir / "web"
 

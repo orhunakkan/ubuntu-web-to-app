@@ -14,7 +14,7 @@ from unittest import mock
 
 from PIL import Image
 
-from web_to_app import fetch, icons, store
+from web_to_app import browser, fetch, icons, store
 
 
 def png(image: Image.Image) -> bytes:
@@ -277,6 +277,48 @@ class FetchSite(unittest.TestCase):
         self.server = None
         with self.assertRaises(OSError):
             fetch.fetch_site(self.base, timeout=2)
+
+
+class Browser(TempHome):
+    def test_find_chrome_returns_first_executable_candidate(self):
+        which = {"google-chrome": "/usr/bin/google-chrome"}
+        with mock.patch.object(browser.shutil, "which", side_effect=which.get), \
+                mock.patch.object(browser.os.path, "isfile", return_value=True), \
+                mock.patch.object(browser.os, "access", return_value=True):
+            self.assertEqual(browser.find_chrome(), "/usr/bin/google-chrome")
+
+    def test_find_chrome_uses_paths_as_given(self):
+        chrome = Path(self.tmp.name) / "opt chrome" / "google-chrome"
+        chrome.parent.mkdir()
+        chrome.write_text("#!/bin/sh\n")
+        not_executable = chrome.with_name("not-executable")
+        not_executable.write_text("")
+        candidates = ("no-such-chrome", str(not_executable), str(chrome))
+        with mock.patch.object(browser, "CHROME_CANDIDATES", candidates), \
+                mock.patch.object(browser.shutil, "which", return_value=None):
+            self.assertIsNone(browser.find_chrome())
+            chrome.chmod(0o755)
+            self.assertEqual(browser.find_chrome(), str(chrome))
+
+    def test_find_chrome_none_when_missing(self):
+        candidates = ("no-such-chrome", str(Path(self.tmp.name) / "missing"))
+        with mock.patch.object(browser, "CHROME_CANDIDATES", candidates), \
+                mock.patch.object(browser.shutil, "which", return_value=None):
+            self.assertIsNone(browser.find_chrome())
+
+    def test_chrome_args(self):
+        root = Path(self.tmp.name) / "my home"
+        with mock.patch.dict(os.environ, {"XDG_DATA_HOME": str(root / "data"), "XDG_CACHE_HOME": str(root / "cache")}):
+            app = store.WebApp(slug="docs", name="Docs", url="https://docs.example.com/a%20b/?q=x y&r=1")
+            self.assertEqual(browser.chrome_args("/usr/bin/google-chrome-stable", app), [
+                "/usr/bin/google-chrome-stable",
+                "--app=https://docs.example.com/a%20b/?q=x y&r=1",
+                f"--user-data-dir={root}/data/web-to-app/apps/docs/chrome",
+                f"--disk-cache-dir={root}/cache/web-to-app/docs",
+                "--class=io.github.orhunakkan.WebToApp.docs",
+                "--no-first-run",
+                "--no-default-browser-check",
+            ])
 
 
 class RunnerHelpers(unittest.TestCase):
