@@ -165,6 +165,19 @@ class SaveLoadDelete(TempHome):
 
 
 
+class FindClash(TempHome):
+    def test_same_window_class_clashes(self):
+        store.save_app(store.WebApp(slug="github", name="GitHub", url="https://github.com/"), b"x")
+        store.save_app(store.WebApp(slug="me", name="Me", url="https://github.com/orhunakkan"), b"x")
+        # A new app for the same address, even with a different query, would share GitHub's window ID.
+        for url in ("https://github.com/", "https://GitHub.com:443/?tab=1"):
+            with self.subTest(url=url):
+                self.assertEqual(store.find_clash(store.WebApp(slug="github_2", name="G", url=url)).name, "GitHub")
+        # Saving an app over itself is fine, and other paths are separate windows.
+        self.assertIsNone(store.find_clash(store.WebApp(slug="github", name="GitHub", url="https://github.com/")))
+        self.assertIsNone(store.find_clash(store.WebApp(slug="new", name="N", url="https://github.com/new")))
+
+
 class MigrateFromWebKit(TempHome):
     def make_app(self, webkit: bool) -> store.WebApp:
         app = store.save_app(store.WebApp(slug="s", name="S", url="https://s.example.com/"), b"icon", source_png=b"src")

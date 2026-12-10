@@ -11,8 +11,10 @@ gi.require_version("Gdk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
-from . import __version__, icons, store  # noqa: E402
+from . import __version__, browser, icons, store  # noqa: E402
 from .fetch import fetch_site  # noqa: E402
+
+CHROME_DOWNLOAD_URL = "https://www.google.com/chrome/"
 
 SHAPE_LABELS = {"rounded": "Rounded Square", "circle": "Circle", "square": "Square", "none": "No Background"}
 
@@ -523,7 +525,13 @@ class EditorDialog(Adw.Dialog):
         source_png = icons.to_png(source) if source is not None and self.source_changed else None
 
         created = self.app is None
-        app = self.app or store.WebApp(slug=store.slugify(name), name=name, url=url)
+        slug = self.app.slug if self.app else store.slugify(name)
+        other = store.find_clash(store.WebApp(slug=slug, name=name, url=url))
+        if other is not None:
+            self.url_row.add_css_class("error")
+            self.toasts.add_toast(Adw.Toast(title=f"“{other.name}” already opens this address. Use a different address."))
+            return
+        app = self.app or store.WebApp(slug=slug, name=name, url=url)
         app.name, app.url, app.icon = name, url, style
         try:
             store.save_app(app, icon_png, source_png)
@@ -548,6 +556,13 @@ class MainWindow(Adw.ApplicationWindow):
         menu.append("About Web to App", "app.about")
         header.pack_end(Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu, tooltip_text="Menu", primary=True))
         toolbar.add_top_bar(header)
+        self.chrome_banner = Adw.Banner(
+            title="Web apps open in Google Chrome, which isn't installed.", button_label="Get Chrome"
+        )
+        self.chrome_banner.connect("button-clicked", self._get_chrome)
+        toolbar.add_top_bar(self.chrome_banner)
+        # Check again whenever the window comes back, so the banner goes once Chrome is installed.
+        self.connect("notify::is-active", lambda w, p: self.is_active() and self._check_chrome())
 
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
         new_button = Gtk.Button(label="New Web App", halign=Gtk.Align.CENTER, action_name="win.new")
@@ -572,7 +587,14 @@ class MainWindow(Adw.ApplicationWindow):
         self.add_action(action)
         self.refresh()
 
+    def _check_chrome(self) -> None:
+        self.chrome_banner.set_revealed(browser.find_chrome() is None)
+
+    def _get_chrome(self, banner) -> None:
+        Gtk.UriLauncher.new(CHROME_DOWNLOAD_URL).launch(self, None, None, None)
+
     def refresh(self) -> None:
+        self._check_chrome()
         if self.group is not None:
             self.page.remove(self.group)
         apps = store.list_apps()

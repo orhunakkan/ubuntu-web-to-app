@@ -155,6 +155,12 @@ def window_class(app: WebApp) -> str:
     return f"chrome-{name}-Default"
 
 
+def find_clash(app: WebApp) -> WebApp | None:
+    """Another app whose window would have the same ID, so GNOME would merge their icons."""
+    wanted = window_class(app)
+    return next((other for other in list_apps() if other.slug != app.slug and window_class(other) == wanted), None)
+
+
 def site_of(host: str) -> str:
     """The registrable part of a host name, roughly: mail.google.com → google.com."""
     labels = (host or "").lower().removeprefix("www.").split(".")
