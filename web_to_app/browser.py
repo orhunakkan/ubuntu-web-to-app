@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import sys
 
 from . import store
 
@@ -50,3 +51,30 @@ def chrome_args(chrome: str, app: store.WebApp) -> list[str]:
         "--no-first-run",
         "--no-default-browser-check",
     ]
+
+
+def launch(slug: str) -> int:
+    """Turn this process into the app's Chrome window. Returns only if that fails.
+
+    Without Chrome, opens the Web to App window instead, which explains what's
+    missing. gi is imported only then, so a normal launch stays quick.
+    """
+    try:
+        app = store.load_app(slug)
+    except (OSError, ValueError, TypeError) as error:
+        print(f"No web app called {slug!r}: {error}", file=sys.stderr)
+        return 1
+    store.migrate_from_webkit(app)
+    chrome = find_chrome()
+    if chrome is None:
+        print("Google Chrome isn't installed; web apps need it.", file=sys.stderr)
+        from . import manager
+
+        return manager.run()
+    app.profile_dir.mkdir(parents=True, exist_ok=True)
+    app.cache_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        os.execv(chrome, chrome_args(chrome, app))
+    except OSError as error:
+        print(f"Couldn't start Google Chrome: {error}", file=sys.stderr)
+    return 1

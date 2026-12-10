@@ -14,7 +14,7 @@ from unittest import mock
 
 from PIL import Image
 
-from web_to_app import browser, fetch, icons, store
+from web_to_app import browser, cli, fetch, icons, store
 
 
 def png(image: Image.Image) -> bytes:
@@ -382,6 +382,62 @@ class Browser(TempHome):
                 "--no-first-run",
                 "--no-default-browser-check",
             ])
+
+
+class Launch(TempHome):
+    def setUp(self):
+        super().setUp()
+        self.app = store.save_app(store.WebApp(slug="chat", name="Chat", url="https://chat.example.com/"), b"icon")
+        (self.app.dir / "web").mkdir()
+        (self.app.dir / "state.json").write_text("{}")
+        self.app.cache_dir.mkdir(parents=True)
+        (self.app.cache_dir / "old-webkit-cache").write_text("x")
+
+    def test_execs_chrome_after_migrating(self):
+        def fake_execv(path, args):
+            # By the time Chrome starts, the WebKit data is gone and its folders exist.
+            self.assertFalse((self.app.dir / "web").exists())
+            self.assertFalse((self.app.dir / "state.json").exists())
+            self.assertEqual(list(self.app.cache_dir.iterdir()), [])
+            self.assertTrue(self.app.profile_dir.is_dir())
+            raise SystemExit("exec")
+
+        with mock.patch.object(browser, "find_chrome", return_value="/usr/bin/google-chrome-stable"), \
+                mock.patch.object(browser.os, "execv", side_effect=fake_execv) as execv, \
+                self.assertRaises(SystemExit):
+            browser.launch("chat")
+        execv.assert_called_once_with("/usr/bin/google-chrome-stable", browser.chrome_args("/usr/bin/google-chrome-stable", self.app))
+
+    def test_failed_exec_returns_1(self):
+        with mock.patch.object(browser, "find_chrome", return_value="/usr/bin/google-chrome-stable"), \
+                mock.patch.object(browser.os, "execv", side_effect=PermissionError("denied")), \
+                mock.patch("sys.stderr", io.StringIO()):
+            self.assertEqual(browser.launch("chat"), 1)
+
+    def test_without_chrome_opens_the_manager(self):
+        from web_to_app import manager
+
+        with mock.patch.object(browser, "find_chrome", return_value=None), \
+                mock.patch.object(manager, "run", return_value=0) as run, \
+                mock.patch.object(browser.os, "execv") as execv, \
+                mock.patch("sys.stderr", io.StringIO()) as stderr:
+            self.assertEqual(browser.launch("chat"), 0)
+        run.assert_called_once_with()
+        execv.assert_not_called()
+        self.assertIn("Google Chrome isn't installed", stderr.getvalue())
+
+    def test_unknown_app(self):
+        with mock.patch.object(browser.os, "execv") as execv, mock.patch("sys.stderr", io.StringIO()):
+            self.assertEqual(cli.main(["run", "nope"]), 1)
+        execv.assert_not_called()
+
+    def test_refresh_migrates_and_rewrites_launchers(self):
+        self.app.desktop_path.unlink()
+        self.assertEqual(cli.main(["refresh"]), 0)
+        self.assertFalse((self.app.dir / "web").exists())
+        self.assertFalse((self.app.dir / "state.json").exists())
+        self.assertFalse(self.app.cache_dir.exists())
+        self.assertIn("StartupWMClass=chrome-chat.example.com__-Default", self.app.desktop_path.read_text())
 
 
 class SiteOf(unittest.TestCase):
