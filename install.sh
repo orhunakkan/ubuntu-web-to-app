@@ -34,11 +34,31 @@ python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null || mis
 python3 -c 'import gi' 2>/dev/null || missing="$missing python3-gi"
 python3 -c 'import gi; gi.require_version("Gtk", "4.0"); from gi.repository import Gtk' 2>/dev/null || missing="$missing gir1.2-gtk-4.0"
 python3 -c 'import gi, sys; gi.require_version("Adw", "1"); from gi.repository import Adw; sys.exit(Adw.get_minor_version() < 6)' 2>/dev/null || missing="$missing gir1.2-adw-1(libadwaita>=1.6)"
-python3 -c 'import gi; gi.require_version("Gtk", "3.0"); gi.require_version("WebKit2", "4.1"); from gi.repository import WebKit2' 2>/dev/null || missing="$missing gir1.2-webkit2-4.1"
 python3 -c 'import PIL' 2>/dev/null || missing="$missing python3-pil"
+# Web apps open in Google Chrome. Ask the program itself where it would find it.
+chrome_missing=""
+python3 -c "import sys; sys.path.insert(0, '$ROOT'); from web_to_app import browser; sys.exit(browser.find_chrome() is None)" 2>/dev/null || chrome_missing=1
 if [ -n "$missing" ]; then
     echo "Missing:$missing" >&2
-    echo "Install them with: sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-webkit2-4.1 python3-pil" >&2
+    echo "Install them with: sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 python3-pil" >&2
+fi
+if [ -n "$chrome_missing" ]; then
+    # Chrome isn't in Ubuntu's archive, so apt alone can't install it.
+    cat >&2 <<'MSG'
+Google Chrome is missing. Web apps open in it. Install it with:
+  wget -O ~/Downloads/google-chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+  sudo apt install ~/Downloads/google-chrome.deb
+MSG
+fi
+if [ -n "$missing" ] || [ -n "$chrome_missing" ]; then
+    exit 1
+fi
+
+# Installing deletes the WebKit data of version 1's web apps, so none may be
+# open. A web app's "web-to-app run" turns into Chrome as it starts, so only
+# old WebKit windows still show up here.
+if pgrep -f "bin/web-to-app run " >/dev/null 2>&1; then
+    echo "Close your open web apps first, then run ./install.sh again." >&2
     exit 1
 fi
 
