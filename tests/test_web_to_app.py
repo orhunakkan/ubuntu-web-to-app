@@ -47,6 +47,11 @@ class NormalizeUrl(unittest.TestCase):
     def test_localhost_with_port(self):
         self.assertEqual(store.normalize_url("http://localhost:8080"), "http://localhost:8080/")
 
+    def test_non_ascii_becomes_ascii(self):
+        # Chrome refuses app mode for a raw non-ASCII host or path (Phase 0).
+        self.assertEqual(store.normalize_url("bücher.example/é?q=ü"), "https://xn--bcher-kva.example/%C3%A9?q=%C3%BC")
+        self.assertEqual(store.normalize_url("https://u@Bücher.example:8443/"), "https://u@xn--bcher-kva.example:8443/")
+
     def test_rejects_bad_input(self):
         for text in ("", "   ", "ftp://example.com", "not a url", "javascript:alert(1)", "hello"):
             with self.subTest(text=text), self.assertRaises(ValueError):
@@ -81,9 +86,37 @@ class DesktopFile(TempHome):
         entry = parser["Desktop Entry"]
         self.assertEqual(entry["Name"], "Mail Injected=1")
         self.assertNotIn("Injected", entry.keys())
-        self.assertEqual(entry["StartupWMClass"], "io.github.orhunakkan.WebToApp.mail")
+        self.assertEqual(entry["StartupWMClass"], store.window_class(app))
+        self.assertEqual(entry["StartupWMClass"], "chrome-mail.example.com__-Default")
+        self.assertEqual(entry["StartupNotify"], "true")
         self.assertEqual(entry["Exec"], '"/opt/my apps/web-to-app" run mail')
         self.assertTrue(entry["Icon"].endswith("/web-to-app/apps/mail/icon-abc.png"))
+
+    def test_window_class_matches_what_chrome_reported(self):
+        # Every row is a URL and the app ID Chrome 159 set on Wayland (Phase 0 results).
+        measured = [
+            ("https://web.whatsapp.com/", "chrome-web.whatsapp.com__-Default"),
+            ("https://teams.live.com/v2/", "chrome-teams.live.com__v2_-Default"),
+            ("https://github.com/", "chrome-github.com__-Default"),
+            ("https://github.com/orhunakkan", "chrome-github.com__orhunakkan-Default"),
+            ("http://localhost:8765/a/b?x=1", "chrome-localhost__a_b-Default"),
+            ("https://agenticlibrary.app/", "chrome-agenticlibrary.app__-Default"),
+            ("https://www.linkedin.com/", "chrome-www.linkedin.com__-Default"),
+            ("https://Example.COM:8443/A%20b/c~d.e:f/#frag", "chrome-example.com__A%20b_c~d.e_f_-Default"),
+            ("https://example.com:443/", "chrome-example.com__-Default"),
+            ("https://example.com/p#x/y", "chrome-example.com__p-Default"),
+            ("https://example.com/a*b?c", "chrome-example.com__a_b-Default"),
+            ("https://example.com/a&b=c,d;e!f@g$h+i'j(k)l", "chrome-example.com__a&b=c,d;e!f@g$h+i'j(k)l-Default"),
+            ('https://example.com/a"b<c>d|e\\f', "chrome-example.com__a%22b%3Cc%3Ed%7Ce_f-Default"),
+            ("https://example.com/a`b{c}d^e[f]g", "chrome-example.com__a%60b%7Bc%7Dd%5Ee[f]g-Default"),
+            ("https://example.com/__x__/", "chrome-example.com____x___-Default"),
+            ("https://example.com/%7e%41", "chrome-example.com__%7e%41-Default"),
+            ("https://example.com/caf%C3%A9?q=%C3%A9", "chrome-example.com__caf%C3%A9-Default"),
+            ("https://xn--bcher-kva.example/", "chrome-xn--bcher-kva.example__-Default"),
+        ]
+        for url, expected in measured:
+            with self.subTest(url=url):
+                self.assertEqual(store.window_class(store.WebApp(slug="x", name="X", url=url)), expected)
 
     def test_exec_quoting(self):
         self.assertEqual(store._exec_arg("/usr/bin/x"), "/usr/bin/x")
@@ -112,8 +145,12 @@ class SaveLoadDelete(TempHome):
         self.assertIn(loaded.icon_file, loaded.desktop_path.read_text())
         self.assertEqual(loaded.source_path.read_bytes(), b"source")
 
+        loaded.profile_dir.mkdir()
+        loaded.cache_dir.mkdir(parents=True)
         store.delete_app(loaded)
         self.assertFalse(loaded.dir.exists())
+        self.assertFalse(loaded.profile_dir.exists())
+        self.assertFalse(loaded.cache_dir.exists())
         self.assertFalse(loaded.desktop_path.exists())
         self.assertEqual(store.list_apps(), [])
 
@@ -126,12 +163,38 @@ class SaveLoadDelete(TempHome):
         (store.apps_dir() / "broken" / "app.json").write_text("{not json")
         self.assertEqual(store.list_apps(), [])
 
-    def test_state(self):
-        app = store.WebApp(slug="s", name="S", url="https://s.example.com/")
-        self.assertEqual(store.read_state(app), {})
-        app.dir.mkdir(parents=True)
-        store.write_state(app, {"zoom": 1.25})
-        self.assertEqual(store.read_state(app), {"zoom": 1.25})
+
+
+class MigrateFromWebKit(TempHome):
+    def make_app(self, webkit: bool) -> store.WebApp:
+        app = store.save_app(store.WebApp(slug="s", name="S", url="https://s.example.com/"), b"icon", source_png=b"src")
+        app.profile_dir.mkdir()
+        (app.profile_dir / "Local State").write_text("{}")
+        if webkit:
+            (app.dir / "web" / "cookies").mkdir(parents=True)
+            (app.dir / "state.json").write_text('{"zoom": 1.25}')
+            app.cache_dir.mkdir(parents=True)
+            (app.cache_dir / "blob").write_text("x")
+        return app
+
+    def kept(self, app: store.WebApp) -> list[str]:
+        return sorted(p.name for p in app.dir.iterdir())
+
+    def test_removes_webkit_data_only(self):
+        app = self.make_app(webkit=True)
+        self.assertTrue(store.migrate_from_webkit(app))
+        self.assertEqual(self.kept(app), sorted(["app.json", "source.png", app.icon_file, "chrome"]))
+        self.assertEqual((app.profile_dir / "Local State").read_text(), "{}")
+        self.assertFalse(app.cache_dir.exists())
+        self.assertFalse(store.migrate_from_webkit(app))
+
+    def test_leaves_chrome_apps_alone(self):
+        app = self.make_app(webkit=False)
+        app.cache_dir.mkdir(parents=True)
+        before = self.kept(app)
+        self.assertFalse(store.migrate_from_webkit(app))
+        self.assertEqual(self.kept(app), before)
+        self.assertTrue(app.cache_dir.exists())
 
 
 class Render(unittest.TestCase):
@@ -321,14 +384,10 @@ class Browser(TempHome):
             ])
 
 
-class RunnerHelpers(unittest.TestCase):
-    def test_same_site(self):
-        from web_to_app.store import same_site, site_of
-
-        self.assertEqual(site_of("mail.google.com"), "google.com")
-        self.assertEqual(site_of("www.bbc.co.uk"), "bbc.co.uk")
-        self.assertTrue(same_site("https://docs.google.com/x", "https://mail.google.com/"))
-        self.assertFalse(same_site("https://evil.com/google.com", "https://mail.google.com/"))
+class SiteOf(unittest.TestCase):
+    def test_site_of(self):
+        self.assertEqual(store.site_of("mail.google.com"), "google.com")
+        self.assertEqual(store.site_of("www.bbc.co.uk"), "bbc.co.uk")
 
 
 if __name__ == "__main__":

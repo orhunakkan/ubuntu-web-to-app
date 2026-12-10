@@ -5,14 +5,20 @@ Each web app gets:
   ~/.local/share/web-to-app/apps/<slug>/app.json        name, address, icon look
   ~/.local/share/web-to-app/apps/<slug>/source.png      the picture the icon is made from
   ~/.local/share/web-to-app/apps/<slug>/icon-<hash>.png the finished icon
-  ~/.local/share/web-to-app/apps/<slug>/web/            cookies and site storage
-  ~/.cache/web-to-app/<slug>/                           the site's cache
+  ~/.local/share/web-to-app/apps/<slug>/chrome/         the app's own Chrome profile: sign-ins,
+                                                        site data, permissions, window size
+  ~/.cache/web-to-app/<slug>/                           Chrome's disk cache for the app
   ~/.local/share/applications/io.github.orhunakkan.WebToApp.<slug>.desktop
 
-The window of a web app reports io.github.orhunakkan.WebToApp.<slug> as its app ID, the same
-name as its .desktop file, which is how GNOME knows which icon to put in the
-dock. The icon file name changes whenever the icon does, so the dock never shows
-a stale cached picture.
+A web app's window is a Google Chrome app window (see browser.py). Chrome, not
+this program, picks the ID that window reports to GNOME: on Wayland it is made
+from the app's address, like chrome-web.whatsapp.com__-Default. window_class()
+works out that ID, and the launcher's StartupWMClass is set to it, which is how
+GNOME knows which icon to put in the dock. The icon file name changes whenever
+the icon does, so the dock never shows a stale cached picture.
+
+Version 1 ran web apps in WebKit and kept their data in web/ and state.json;
+migrate_from_webkit() deletes those.
 """
 
 from __future__ import annotations
@@ -24,7 +30,7 @@ import re
 import shutil
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import quote, urlsplit, urlunsplit
 
 APP_ID = "io.github.orhunakkan.WebToApp"
 APP_ID_PREFIX = APP_ID + "."
@@ -87,16 +93,8 @@ class WebApp:
         return self.dir / "chrome"
 
     @property
-    def web_data_dir(self) -> Path:
-        return self.dir / "web"
-
-    @property
     def cache_dir(self) -> Path:
         return cache_home() / "web-to-app" / self.slug
-
-    @property
-    def state_path(self) -> Path:
-        return self.dir / "state.json"
 
     @property
     def desktop_path(self) -> Path:
@@ -120,9 +118,41 @@ def normalize_url(text: str) -> str:
     host = parts.hostname or ""
     if not host or (" " in host) or ("." not in host and host != "localhost"):
         raise ValueError("That doesn't look like a web address")
+    if not host.isascii():
+        # Chrome won't open a non-ASCII host in app mode; store its xn-- form.
+        try:
+            ascii_host = host.encode("idna").decode("ascii")
+        except UnicodeError:
+            raise ValueError("That doesn't look like a web address") from None
+        userinfo, at, _ = parts.netloc.rpartition("@")
+        port = f":{parts.port}" if parts.port else ""
+        parts = parts._replace(netloc=f"{userinfo}{at}{ascii_host}{port}")
     if not parts.path:
         parts = parts._replace(path="/")
-    return urlunsplit(parts)
+    # Nor a non-ASCII path: percent-encode it, as a browser's address bar does.
+    return _encode_non_ascii(urlunsplit(parts))
+
+
+def _encode_non_ascii(text: str) -> str:
+    return re.sub(r"[^\x00-\x7f]+", lambda m: quote(m.group(), safe=""), text)
+
+
+# Characters Chrome leaves alone in a URL path; it percent-encodes the rest.
+_CHROME_PATH_SAFE = "/%!$&'()*+,;=:@[]~"
+
+
+def window_class(app: WebApp) -> str:
+    """The window ID Chrome reports for this app, and so the launcher's StartupWMClass.
+
+    Chrome builds it from the host and path only (no port, query or fragment),
+    after canonicalizing the URL, then turns / : and * into _. "Default" is the
+    profile folder Chrome makes inside --user-data-dir. Measured with Chrome 159;
+    see "Phase 0 results" in PLAN-switch-to-chrome.md.
+    """
+    parts = urlsplit(app.url)
+    path = quote(parts.path.replace("\\", "/") or "/", safe=_CHROME_PATH_SAFE)
+    name = re.sub(r"[/:*]", "_", f"{parts.hostname or ''}_{path}")
+    return f"chrome-{name}-Default"
 
 
 def site_of(host: str) -> str:
@@ -131,10 +161,6 @@ def site_of(host: str) -> str:
     if len(labels) >= 3 and len(labels[-2]) <= 3 and len(labels[-1]) == 2:
         return ".".join(labels[-3:])  # example.co.uk
     return ".".join(labels[-2:])
-
-
-def same_site(uri: str, home: str) -> bool:
-    return site_of(urlsplit(uri).hostname or "") == site_of(urlsplit(home).hostname or "")
 
 
 def slugify(name: str, taken: set[str] | None = None) -> str:
@@ -175,7 +201,7 @@ def desktop_entry(app: WebApp, launcher: Path = LAUNCHER) -> str:
         f"Icon={app.icon_path}",
         "Terminal=false",
         "StartupNotify=true",
-        f"StartupWMClass={app.app_id}",
+        f"StartupWMClass={window_class(app)}",
         "Categories=Network;",
         f"X-WebToApp-URL={_clean_text(app.url)}",
         "",
@@ -257,18 +283,19 @@ def delete_app(app: WebApp) -> None:
     shutil.rmtree(app.cache_dir, ignore_errors=True)
 
 
-def read_state(app: WebApp) -> dict:
-    try:
-        return json.loads(app.state_path.read_text())
-    except (OSError, ValueError):
-        return {}
+def migrate_from_webkit(app: WebApp) -> bool:
+    """Delete what version 1's WebKit window kept for this app. True if there was any.
 
-
-def write_state(app: WebApp, state: dict) -> None:
-    try:
-        _write_atomic(app.state_path, json.dumps(state).encode())
-    except OSError:
-        pass
+    The WebKit sign-ins can't be moved into Chrome, so the app starts signed out.
+    The app's settings, icons and Chrome profile are kept. Safe to call again.
+    """
+    web = app.dir / "web"
+    if not web.exists():
+        return False
+    shutil.rmtree(web, ignore_errors=True)
+    (app.dir / "state.json").unlink(missing_ok=True)
+    shutil.rmtree(app.cache_dir, ignore_errors=True)
+    return True
 
 
 # Dock pinning. GNOME keeps the pinned apps in org.gnome.shell favorite-apps.
