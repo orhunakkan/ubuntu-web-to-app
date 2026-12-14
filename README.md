@@ -33,7 +33,9 @@ icon at 512 px on a plate that reads well on a dark or a light dock.
 
 - **Finds the website's icons**: page icons, Apple touch icons, the web app
   manifest and `/favicon.ico`, biggest first, duplicates removed. It also
-  suggests the app's name.
+  suggests the app's name. If the site sends visitors who aren't signed in to
+  a sign-in page on another host, it uses the site's own icon files and host
+  name instead of the sign-in page's.
 - **Your own icon**: any PNG, SVG, JPEG, WebP, ICO or GIF from your computer,
   or letters on a coloured background.
 - **Icon look**: rounded square, circle, square or no background; a
@@ -204,6 +206,14 @@ so sign in once in each app.
 browser; Web to App still tries their standard icon files, but sometimes
 there's nothing to find. Use **Choose File…** with a logo you've saved, or
 letters.
+
+**The icon is small or blurry for a site you have to sign in to.** Web to App
+looks up icons without your sign-in, so sites like Google Drive send it to a
+sign-in page on another host. It ignores that page and takes the icon files
+from the address you typed (Drive's `/favicon.ico`, for example), which can be
+as small as 32 px. Signing in, in Chrome or in the app window, doesn't change
+this. For a sharper icon, save a large logo (an SVG is best) and pick it with
+**Choose File…**.
 
 **The dock shows the old icon.** It should update within a second of saving.
 If it doesn't, close the app and open it again; as a last resort, log out and
