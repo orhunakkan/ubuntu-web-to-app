@@ -355,6 +355,70 @@ class FetchSite(unittest.TestCase):
             fetch.fetch_site(self.base, timeout=2)
 
 
+class NameFromHost(unittest.TestCase):
+    def test_cases(self):
+        self.assertEqual(fetch.name_from_host("drive.google.com"), "Google Drive")
+        self.assertEqual(fetch.name_from_host("www.example.com"), "Example")
+        self.assertEqual(fetch.name_from_host("example.co.uk"), "Example")
+        self.assertEqual(fetch.name_from_host("localhost"), "Localhost")
+        self.assertEqual(fetch.name_from_host("127.0.0.1"), "127.0.0.1")
+
+
+class FetchSignInRedirect(unittest.TestCase):
+    """An app on one host sends visitors who aren't signed in to a sign-in page
+    on another host, the way drive.google.com sends them to accounts.google.com."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.app_root = Path(self.tmp.name) / "app"
+        signin_root = Path(self.tmp.name) / "signin"
+        self.app_root.mkdir()
+        signin_root.mkdir()
+
+        (signin_root / "signin").write_text(
+            """<!doctype html><html><head><title>Drive: Sign-in</title>
+            <link rel="icon" href="/accounts.png" sizes="64x64">
+            </head><body>sign in</body></html>"""
+        )
+        (signin_root / "accounts.png").write_bytes(png(Image.new("RGBA", (64, 64), (255, 0, 0, 255))))
+        (signin_root / "favicon.ico").write_bytes(png(Image.new("RGBA", (32, 32), (255, 0, 0, 255))))
+        (self.app_root / "favicon.ico").write_bytes(png(Image.new("RGBA", (32, 32), (0, 0, 255, 255))))
+
+        signin = self._serve(QuietHandler, signin_root)
+        signin_url = f"http://127.0.0.1:{signin.server_port}/signin"
+
+        class RedirectToSignIn(QuietHandler):
+            def do_GET(self):
+                if self.path == "/drive/home":
+                    self.send_response(302)
+                    self.send_header("Location", f"{signin_url}?continue=/drive/home")
+                    self.end_headers()
+                else:
+                    super().do_GET()
+
+        app = self._serve(RedirectToSignIn, self.app_root)
+        self.url = f"http://localhost:{app.server_port}/drive/home"
+
+    def _serve(self, handler, root):
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(handler, directory=str(root)))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return server
+
+    def test_uses_the_apps_own_icon_and_host_not_the_sign_in_page(self):
+        info = fetch.fetch_site(self.url, timeout=5)
+        self.assertEqual(info.name, "Localhost")
+        self.assertEqual([c.image.getpixel((5, 5)) for c in info.candidates], [(0, 0, 255, 255)])
+
+    def test_falls_back_to_the_sign_in_page_icons_when_the_app_has_none(self):
+        (self.app_root / "favicon.ico").unlink()
+        info = fetch.fetch_site(self.url, timeout=5)
+        self.assertEqual(info.name, "Localhost")
+        self.assertEqual([c.image.size for c in info.candidates], [(64, 64)])
+
+
 class Browser(TempHome):
     def test_find_chrome_returns_first_executable_candidate(self):
         which = {"google-chrome": "/usr/bin/google-chrome"}

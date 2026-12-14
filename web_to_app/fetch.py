@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
 from concurrent.futures import ThreadPoolExecutor
@@ -110,6 +111,34 @@ def name_from_title(title: str) -> str:
     return min(parts, key=len) if len(parts) > 1 else parts[0]
 
 
+def name_from_host(host: str) -> str:
+    """'drive.google.com' → 'Google Drive', 'www.example.com' → 'Example'."""
+    host = (host or "").lower().rstrip(".").removeprefix("www.")
+    try:
+        ipaddress.ip_address(host)
+        return host
+    except ValueError:
+        pass
+    site = site_of(host)
+    brand = site.split(".")[0].capitalize()
+    rest = host.removesuffix(site).rstrip(".")
+    return f"{brand} {rest.split('.')[-1].capitalize()}" if rest else brand
+
+
+def _same_host(a: str, b: str) -> bool:
+    """Whether two addresses are on one host, counting www. and the bare name as one."""
+    def host(u: str) -> str:
+        return (urlsplit(u).hostname or "").removeprefix("www.")
+    return host(a) == host(b)
+
+
+def _standard_icons(page_url: str) -> list[tuple[str, int]]:
+    """The icon files most sites keep at a fixed place, whatever the page says."""
+    parts = urlsplit(page_url)
+    root = f"{parts.scheme}://{parts.netloc}"
+    return [(f"{root}/favicon.ico", 0), (f"{root}/apple-touch-icon.png", 180)]
+
+
 def _size_hint(sizes: str) -> int:
     best = 0
     for match in re.finditer(r"(\d+)x(\d+)", sizes.lower()):
@@ -163,10 +192,38 @@ def fetch_site(url: str, timeout: float = 10) -> SiteInfo:
         except Exception:
             pass
 
-    parts = urlsplit(final_url)
-    hrefs.append((f"{parts.scheme}://{parts.netloc}/favicon.ico", 0))
-    hrefs.append((f"{parts.scheme}://{parts.netloc}/apple-touch-icon.png", 180))
+    hrefs += _standard_icons(final_url)
 
+    # A site that needs you signed in sends this cookie-less visit to a sign-in
+    # page on another host (drive.google.com → accounts.google.com). That page's
+    # icon and title belong to the sign-in service, not the app, so try the
+    # address that was asked for first and fall back to the page's icons only
+    # if it has none.
+    detour = not _same_host(url, final_url)
+    unique = _collect(_standard_icons(url), timeout) if detour else []
+    if not unique:
+        unique = _collect(hrefs, timeout)
+
+    if page_error is not None and not unique:
+        raise page_error
+
+    if detour:
+        name = name_from_host(urlsplit(url).hostname or "")
+    else:
+        name = (
+            names.get("manifest")
+            or names.get("application-name")
+            or names.get("apple-mobile-web-app-title")
+            or names.get("og:site_name")
+            or name_from_title(parser.title)
+            or name_from_host(urlsplit(final_url).hostname or "")
+        )
+    return SiteInfo(url=final_url, name=name[:60], candidates=unique[:MAX_CANDIDATES])
+
+
+def _collect(hrefs: list[tuple[str, int]], timeout: float) -> list[Candidate]:
+    """Download the pictures at hrefs and keep one copy of each distinct logo,
+    biggest first; broken or blank pictures are skipped."""
     # Biggest first, so the best picture is downloaded even if we hit the cap.
     seen, ordered = set(), []
     for href, hint in sorted(hrefs, key=lambda h: -h[1]):
@@ -194,16 +251,4 @@ def fetch_site(url: str, timeout: float = 10) -> SiteInfo:
         if not any(_similar(fingerprint, seen) for seen in fingerprints):
             fingerprints.append(fingerprint)
             unique.append(candidate)
-
-    if page_error is not None and not unique:
-        raise page_error
-
-    name = (
-        names.get("manifest")
-        or names.get("application-name")
-        or names.get("apple-mobile-web-app-title")
-        or names.get("og:site_name")
-        or name_from_title(parser.title)
-        or site_of(parts.hostname or "").split(".")[0].capitalize()
-    )
-    return SiteInfo(url=final_url, name=name[:60], candidates=unique[:MAX_CANDIDATES])
+    return unique
