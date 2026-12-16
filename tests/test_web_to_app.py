@@ -154,6 +154,18 @@ class SaveLoadDelete(TempHome):
         self.assertFalse(loaded.desktop_path.exists())
         self.assertEqual(store.list_apps(), [])
 
+    def test_chrome_profile_round_trip_and_default(self):
+        app = store.WebApp(slug="gmail", name="Gmail", url="https://mail.google.com/", use_chrome_profile=True)
+        store.save_app(app, b"icon")
+        loaded = store.load_app("gmail")
+        self.assertTrue(loaded.use_chrome_profile)
+
+        # Older app.json files without the key default to False.
+        raw = json.loads((loaded.dir / "app.json").read_text())
+        raw.pop("use_chrome_profile")
+        (loaded.dir / "app.json").write_text(json.dumps(raw))
+        self.assertFalse(store.load_app("gmail").use_chrome_profile)
+
     def test_slugify_sees_existing_apps(self):
         store.save_app(store.WebApp(slug="mail", name="Mail", url="https://m.example.com/"), b"x")
         self.assertEqual(store.slugify("Mail"), "mail_2")
@@ -461,6 +473,18 @@ class Browser(TempHome):
             ])
 
 
+    def test_chrome_args_with_chrome_profile(self):
+        app = store.WebApp(slug="gmail", name="Gmail", url="https://mail.google.com/", use_chrome_profile=True)
+        self.assertEqual(browser.chrome_args("/usr/bin/google-chrome-stable", app), [
+            "/usr/bin/google-chrome-stable",
+            "--app=https://mail.google.com/",
+            "--profile-directory=Default",
+            "--class=io.github.orhunakkan.WebToApp.gmail",
+            "--no-first-run",
+            "--no-default-browser-check",
+        ])
+
+
 class Launch(TempHome):
     def setUp(self):
         super().setUp()
@@ -484,6 +508,22 @@ class Launch(TempHome):
                 self.assertRaises(SystemExit):
             browser.launch("chat")
         execv.assert_called_once_with("/usr/bin/google-chrome-stable", browser.chrome_args("/usr/bin/google-chrome-stable", self.app))
+
+    def test_launch_with_chrome_profile_skips_isolated_dirs(self):
+        app = store.save_app(
+            store.WebApp(slug="gmail", name="Gmail", url="https://mail.google.com/", use_chrome_profile=True),
+            b"icon",
+        )
+        def fake_execv(path, args):
+            self.assertFalse(app.profile_dir.exists())
+            self.assertFalse(app.cache_dir.exists())
+            raise SystemExit("exec")
+
+        with mock.patch.object(browser, "find_chrome", return_value="/usr/bin/google-chrome-stable"), \
+                mock.patch.object(browser.os, "execv", side_effect=fake_execv) as execv, \
+                self.assertRaises(SystemExit):
+            browser.launch("gmail")
+        execv.assert_called_once_with("/usr/bin/google-chrome-stable", browser.chrome_args("/usr/bin/google-chrome-stable", app))
 
     def test_failed_exec_returns_1(self):
         with mock.patch.object(browser, "find_chrome", return_value="/usr/bin/google-chrome-stable"), \

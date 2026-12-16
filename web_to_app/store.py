@@ -2,12 +2,12 @@
 
 Each web app gets:
 
-  ~/.local/share/web-to-app/apps/<slug>/app.json        name, address, icon look
+  ~/.local/share/web-to-app/apps/<slug>/app.json        name, address, icon and profile settings
   ~/.local/share/web-to-app/apps/<slug>/source.png      the picture the icon is made from
   ~/.local/share/web-to-app/apps/<slug>/icon-<hash>.png the finished icon
-  ~/.local/share/web-to-app/apps/<slug>/chrome/         the app's own Chrome profile: sign-ins,
-                                                        site data, permissions, window size
-  ~/.cache/web-to-app/<slug>/                           Chrome's disk cache for the app
+  ~/.local/share/web-to-app/apps/<slug>/chrome/         the app's own Chrome profile (omitted when
+                                                        use_chrome_profile is True)
+  ~/.cache/web-to-app/<slug>/                           Chrome's disk cache (omitted when True)
   ~/.local/share/applications/io.github.orhunakkan.WebToApp.<slug>.desktop
 
 A web app's window is a Google Chrome app window (see browser.py). Chrome, not
@@ -71,6 +71,7 @@ class WebApp:
     url: str
     icon: IconStyle = field(default_factory=IconStyle)
     icon_file: str = ""
+    use_chrome_profile: bool = False
 
     @property
     def app_id(self) -> str:
@@ -224,6 +225,7 @@ def _app_from_json(slug: str, data: dict) -> WebApp:
         url=data.get("url", ""),
         icon=icon,
         icon_file=data.get("icon_file", ""),
+        use_chrome_profile=bool(data.get("use_chrome_profile", False)),
     )
 
 
@@ -270,7 +272,13 @@ def save_app(app: WebApp, icon_png: bytes, source_png: bytes | None = None) -> W
             old.unlink()
     app.icon_file = new_icon
 
-    record = {"name": app.name, "url": app.url, "icon": asdict(app.icon), "icon_file": app.icon_file}
+    record = {
+        "name": app.name,
+        "url": app.url,
+        "icon": asdict(app.icon),
+        "icon_file": app.icon_file,
+        "use_chrome_profile": app.use_chrome_profile,
+    }
     _write_atomic(app.dir / "app.json", json.dumps(record, indent=2).encode())
     write_desktop_file(app)
     return app

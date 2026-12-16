@@ -127,6 +127,7 @@ class EditorDialog(Adw.Dialog):
                 except (OSError, ValueError):
                     pass
             self.pin_row.set_active(store.is_pinned(app))
+            self.chrome_profile_row.set_active(app.use_chrome_profile)
             if self.style.source == "image" and self.tiles:
                 self._select_quietly(self.tiles[0])
             else:
@@ -266,7 +267,13 @@ class EditorDialog(Adw.Dialog):
     def _build_options(self) -> Gtk.Widget:
         group = Adw.PreferencesGroup()
         self.pin_row = Adw.SwitchRow(title="Pin to Dock", active=True)
+        self.chrome_profile_row = Adw.SwitchRow(
+            title="Use Your Google Chrome Profile",
+            subtitle="Share sign-ins with your main Google Chrome profile",
+            active=False,
+        )
         group.add(self.pin_row)
+        group.add(self.chrome_profile_row)
         return group
 
     # Icon choices
@@ -533,6 +540,7 @@ class EditorDialog(Adw.Dialog):
             return
         app = self.app or store.WebApp(slug=slug, name=name, url=url)
         app.name, app.url, app.icon = name, url, style
+        app.use_chrome_profile = self.chrome_profile_row.get_active()
         try:
             store.save_app(app, icon_png, source_png)
         except OSError as error:
@@ -646,7 +654,11 @@ class MainWindow(Adw.ApplicationWindow):
     def confirm_delete(self, app: store.WebApp) -> None:
         dialog = Adw.AlertDialog(
             heading=f"Remove {app.name}?",
-            body="Its launcher, icon and saved sign-ins are deleted. The website itself isn't affected.",
+            body=(
+                "Its launcher and icon are deleted. Your Google Chrome profile and sign-ins aren't affected."
+                if app.use_chrome_profile
+                else "Its launcher, icon and saved sign-ins are deleted. The website itself isn't affected."
+            ),
         )
         dialog.add_response("cancel", "Cancel")
         dialog.add_response("remove", "Remove")

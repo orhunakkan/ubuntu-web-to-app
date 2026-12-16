@@ -1,12 +1,14 @@
 """Opening web apps in Google Chrome's app mode.
 
 Every web app runs as `chrome --app=<url>`: a Chrome window with no tabs or
-address bar. The flags, in the order chrome_args gives them:
+address bar. By default, each app uses its own isolated profile; when
+use_chrome_profile is set, it shares the user's main Google Chrome profile
+(`Default`) instead. The flags, in the order chrome_args gives them:
 
   --app=<url>                  open the site as an app window, not a browser tab
-  --user-data-dir=<app>/chrome the app's own profile, so its sign-ins, site data,
-                               permissions and window size are its alone
-  --disk-cache-dir=<cache>     keep the cache under ~/.cache, where it belongs
+  --user-data-dir=<app>/chrome isolated profile (when use_chrome_profile is False)
+  --disk-cache-dir=<cache>     isolated disk cache under ~/.cache (when False)
+  --profile-directory=Default  regular Chrome's main profile (when True)
   --class=<app id>             the window class on X11; harmless on Wayland
   --no-first-run               skip Chrome's welcome pages in a new profile
   --no-default-browser-check   don't ask each app's profile to become the default browser
@@ -42,6 +44,15 @@ def find_chrome() -> str | None:
 
 def chrome_args(chrome: str, app: store.WebApp) -> list[str]:
     """The argv that opens app in its own Chrome app window."""
+    if app.use_chrome_profile:
+        return [
+            chrome,
+            f"--app={app.url}",
+            "--profile-directory=Default",
+            f"--class={app.app_id}",
+            "--no-first-run",
+            "--no-default-browser-check",
+        ]
     return [
         chrome,
         f"--app={app.url}",
@@ -71,8 +82,9 @@ def launch(slug: str) -> int:
         from . import manager
 
         return manager.run()
-    app.profile_dir.mkdir(parents=True, exist_ok=True)
-    app.cache_dir.mkdir(parents=True, exist_ok=True)
+    if not app.use_chrome_profile:
+        app.profile_dir.mkdir(parents=True, exist_ok=True)
+        app.cache_dir.mkdir(parents=True, exist_ok=True)
     try:
         os.execv(chrome, chrome_args(chrome, app))
     except OSError as error:
