@@ -129,7 +129,9 @@ Chrome 159 on Ubuntu 26.04:
 - Downloads go straight to your Downloads folder without asking.
 - When a site asks for a permission, such as notifications, Chrome shows its
   usual Allow/Block bubble. The answer is remembered for that app's profile.
-- The window opens at the size you last left it.
+- Every web app starts **maximized** (normal maximized window with the Ubuntu
+  top bar and dock visible, not F11 full screen), without affecting regular
+  Chrome or other desktop apps.
 
 ## Where things are kept
 
@@ -142,6 +144,7 @@ Chrome 159 on Ubuntu 26.04:
 | `~/.local/share/web-to-app/apps/<app>/chrome/` | the app's own Chrome profile: sign-ins, site data, permissions, window size (not created when using your Google Chrome profile) |
 | `~/.cache/web-to-app/<app>/` | Chrome's disk cache for the app (not created when using your Google Chrome profile) |
 | `~/.local/share/applications/io.github.orhunakkan.WebToApp.<app>.desktop` | the app's launcher |
+| `~/.local/share/gnome-shell/extensions/web-to-app@orhunakkan.github.io/` | GNOME Shell helper that maximizes Web to App windows |
 
 ## Command line
 
@@ -164,10 +167,17 @@ match their launcher, so the dock shows the wrong icon or a generic one.
 
 Each web app's launcher, `io.github.orhunakkan.WebToApp.<app>.desktop`, runs
 `web-to-app run <app>`. That replaces itself with Google Chrome in app mode
-(`--app=<address>`), using either the app's own profile folder
-(`--user-data-dir`) or your main Google Chrome profile
+(`--app=<address>`, `--start-maximized`), using either the app's own profile
+folder (`--user-data-dir`) or your main Google Chrome profile
 (`--profile-directory=Default`) when **Use Your Google Chrome Profile** is
 enabled, so the window has no tabs or address bar.
+
+Because Chrome ignores `--start-maximized` when handing a new app window off to
+an already-running Chrome session, `./install.sh` also installs a small GNOME
+Shell extension (`web-to-app@orhunakkan.github.io`) that maximizes newly opened
+windows whose launcher starts with `io.github.orhunakkan.WebToApp.` (leaving
+regular Chrome and all other native apps untouched). On Wayland, log out and
+back in once after installing so GNOME loads the extension.
 
 On Wayland, Chrome names an app window after its address: the host, then the
 path with `/` turned into `_`, then the profile, as in
@@ -238,10 +248,11 @@ launcher at the current copy. The installer does this for you.
 ./install.sh --uninstall
 ```
 
-This removes the program, the Web to App launcher and every web app's
-launcher (and unpins them). Your web apps' settings, icons and sign-ins stay in
-`~/.local/share/web-to-app/apps`, so installing again brings them back; delete
-that folder to remove them too. Google Chrome itself isn't removed.
+This removes the program, the GNOME Shell window helper, the Web to App launcher
+and every web app's launcher (and unpins them). Your web apps' settings, icons
+and sign-ins stay in `~/.local/share/web-to-app/apps`, so installing again
+brings them back; delete that folder to remove them too. Google Chrome itself
+isn't removed.
 
 ## License
 
