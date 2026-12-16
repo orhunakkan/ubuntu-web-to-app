@@ -1,0 +1,11 @@
+{
+  "uuid": "web-to-app@orhunakkan.github.io",
+  "name": "Web to App Window Helper",
+  "description": "Starts Web to App windows maximized without affecting other applications.",
+  "url": "https://github.com/orhunakkan/ubuntu-web-to-app",
+  "shell-version": [
+    "48",
+    "49",
+    "50"
+  ]
+}

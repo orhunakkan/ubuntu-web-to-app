@@ -468,6 +468,7 @@ class Browser(TempHome):
                 f"--user-data-dir={root}/data/web-to-app/apps/docs/chrome",
                 f"--disk-cache-dir={root}/cache/web-to-app/docs",
                 "--class=io.github.orhunakkan.WebToApp.docs",
+                "--start-maximized",
                 "--no-first-run",
                 "--no-default-browser-check",
             ])
@@ -480,9 +481,17 @@ class Browser(TempHome):
             "--app=https://mail.google.com/",
             "--profile-directory=Default",
             "--class=io.github.orhunakkan.WebToApp.gmail",
+            "--start-maximized",
             "--no-first-run",
             "--no-default-browser-check",
         ])
+
+    def test_gnome_extension_metadata(self):
+        ext = store.PROGRAM_DIR / "gnome-extension" / "web-to-app@orhunakkan.github.io"
+        meta = json.loads((ext / "metadata.json").read_text())
+        self.assertEqual(meta["uuid"], "web-to-app@orhunakkan.github.io")
+        self.assertIn("50", meta["shell-version"])
+        self.assertTrue((ext / "extension.js").is_file())
 
 
 class Launch(TempHome):

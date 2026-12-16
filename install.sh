@@ -10,16 +10,34 @@ set -eu
 
 ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
 ID="io.github.orhunakkan.WebToApp"
+EXT_UUID="web-to-app@orhunakkan.github.io"
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
 DEST="$DATA/web-to-app/program"
 APPLICATIONS="$DATA/applications"
+EXT_DIR="$DATA/gnome-shell/extensions/$EXT_UUID"
 BIN="$HOME/.local/bin"
 
 if [ "${1:-}" = "--uninstall" ]; then
     if [ -x "$DEST/bin/web-to-app" ]; then
         "$DEST/bin/web-to-app" unregister || true
     fi
-    rm -rf "$DEST"
+    if command -v gnome-extensions >/dev/null 2>&1; then
+        gnome-extensions disable "$EXT_UUID" 2>/dev/null || true
+    fi
+    python3 - "$EXT_UUID" <<'PY' 2>/dev/null || true
+import sys
+from gi.repository import Gio
+uuid = sys.argv[1]
+source = Gio.SettingsSchemaSource.get_default()
+if source and source.lookup("org.gnome.shell", True):
+    s = Gio.Settings.new("org.gnome.shell")
+    enabled = list(s.get_strv("enabled-extensions"))
+    if uuid in enabled:
+        enabled.remove(uuid)
+        s.set_strv("enabled-extensions", enabled)
+        s.sync()
+PY
+    rm -rf "$DEST" "$EXT_DIR"
     rm -f "$APPLICATIONS/$ID.desktop"
     if [ -L "$BIN/web-to-app" ]; then
         rm -f "$BIN/web-to-app"
@@ -89,7 +107,41 @@ if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database "$APPLICATIONS" 2>/dev/null || true
 fi
 
+# Install and enable the GNOME Shell helper that starts Web to App windows maximized
+# even when Chrome opens them inside an already-running browser session.
+ext_needs_relogin=""
+if [ -d "$ROOT/gnome-extension/$EXT_UUID" ]; then
+    mkdir -p "$DATA/gnome-shell/extensions"
+    rm -rf "$EXT_DIR"
+    cp -r "$ROOT/gnome-extension/$EXT_UUID" "$EXT_DIR"
+    if command -v gnome-extensions >/dev/null 2>&1 && gnome-extensions enable "$EXT_UUID" 2>/dev/null; then
+        :
+    else
+        ext_needs_relogin=1
+        python3 - "$EXT_UUID" <<'PY' 2>/dev/null || true
+import sys
+from gi.repository import Gio
+uuid = sys.argv[1]
+source = Gio.SettingsSchemaSource.get_default()
+if source and source.lookup("org.gnome.shell", True):
+    s = Gio.Settings.new("org.gnome.shell")
+    enabled = list(s.get_strv("enabled-extensions"))
+    if uuid not in enabled:
+        enabled.append(uuid)
+        s.set_strv("enabled-extensions", enabled)
+    disabled = list(s.get_strv("disabled-extensions"))
+    if uuid in disabled:
+        disabled.remove(uuid)
+        s.set_strv("disabled-extensions", disabled)
+    s.sync()
+PY
+    fi
+fi
+
 echo "Installed Web to App. Open it from the app grid, or run: web-to-app"
+if [ -n "$ext_needs_relogin" ]; then
+    echo "Log out and back in once so GNOME loads the Web to App window-maximize helper."
+fi
 case ":$PATH:" in
     *":$BIN:"*) ;;
     *) echo "($BIN is not on your PATH yet; it will be after you log in again.)" ;;

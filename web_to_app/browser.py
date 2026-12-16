@@ -10,6 +10,7 @@ use_chrome_profile is set, it shares the user's main Google Chrome profile
   --disk-cache-dir=<cache>     isolated disk cache under ~/.cache (when False)
   --profile-directory=Default  regular Chrome's main profile (when True)
   --class=<app id>             the window class on X11; harmless on Wayland
+  --start-maximized            open the window maximized (for fresh Chrome processes)
   --no-first-run               skip Chrome's welcome pages in a new profile
   --no-default-browser-check   don't ask each app's profile to become the default browser
 
@@ -50,6 +51,7 @@ def chrome_args(chrome: str, app: store.WebApp) -> list[str]:
             f"--app={app.url}",
             "--profile-directory=Default",
             f"--class={app.app_id}",
+            "--start-maximized",
             "--no-first-run",
             "--no-default-browser-check",
         ]
@@ -59,6 +61,7 @@ def chrome_args(chrome: str, app: store.WebApp) -> list[str]:
         f"--user-data-dir={app.profile_dir}",
         f"--disk-cache-dir={app.cache_dir}",
         f"--class={app.app_id}",
+        "--start-maximized",
         "--no-first-run",
         "--no-default-browser-check",
     ]
