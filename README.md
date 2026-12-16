@@ -49,8 +49,11 @@ icon at 512 px on a plate that reads well on a dark or a light dock.
 - **Change it later**: open the app in Web to App, adjust the icon, save. The
   dock picks up the new icon straight away.
 - **Pin to Dock** when the app is created.
-- Each web app has **its own Chrome profile**: its own sign-ins and site data,
-  separate from your everyday Chrome and from the other web apps.
+- **Isolated or shared Chrome profile**: by default each web app has its own
+  Chrome profile—separate sign-ins and site data from your everyday Chrome and
+  from other web apps. Turn on **Use Your Google Chrome Profile** for any app
+  that should reuse your regular Chrome sign-ins instead (handy for suites like
+  Google apps where you want to sign in once).
 
 ![The list of web apps](docs/apps.png)
 
@@ -102,8 +105,9 @@ app grid. Run `./install.sh` again after pulling changes to update.
 5. Press **Create**. The app is in the app grid and, with **Pin to Dock** on,
    in the dock.
 
-Click an app in the list to change its address, name or icon; the trash
-button removes it, together with its sign-ins.
+Click an app in the list to change its address, name, icon or profile option;
+the trash button removes it (and its isolated sign-ins, unless it uses your
+Google Chrome profile, which is left untouched).
 
 ## What a web app can do
 
@@ -119,11 +123,12 @@ Chrome 159 on Ubuntu 26.04:
   <kbd>F11</kbd> for full screen.
 - A plain click on a link to another site opens it in the app window itself.
   A <kbd>Ctrl</kbd>+click or middle click opens it in a normal Chrome window
-  that uses the app's own profile, not your default browser; the app window
+  that uses the app's profile (its own isolated profile, or your regular Chrome
+  profile when **Use Your Google Chrome Profile** is enabled); the app window
   stays as it was.
 - Downloads go straight to your Downloads folder without asking.
 - When a site asks for a permission, such as notifications, Chrome shows its
-  usual Allow/Block bubble. The answer is remembered for that app only.
+  usual Allow/Block bubble. The answer is remembered for that app's profile.
 - The window opens at the size you last left it.
 
 ## Where things are kept
@@ -131,11 +136,11 @@ Chrome 159 on Ubuntu 26.04:
 | Path | What |
 | --- | --- |
 | `~/.local/share/web-to-app/program/` | the installed program |
-| `~/.local/share/web-to-app/apps/<app>/app.json` | name, address and icon settings |
+| `~/.local/share/web-to-app/apps/<app>/app.json` | name, address, icon and profile settings |
 | `~/.local/share/web-to-app/apps/<app>/source.png` | the picture the icon is made from |
 | `~/.local/share/web-to-app/apps/<app>/icon-<hash>.png` | the finished 512 px icon |
-| `~/.local/share/web-to-app/apps/<app>/chrome/` | the app's Chrome profile: sign-ins, site data, permissions, window size |
-| `~/.cache/web-to-app/<app>/` | Chrome's disk cache for the app |
+| `~/.local/share/web-to-app/apps/<app>/chrome/` | the app's own Chrome profile: sign-ins, site data, permissions, window size (not created when using your Google Chrome profile) |
+| `~/.cache/web-to-app/<app>/` | Chrome's disk cache for the app (not created when using your Google Chrome profile) |
 | `~/.local/share/applications/io.github.orhunakkan.WebToApp.<app>.desktop` | the app's launcher |
 
 ## Command line
@@ -159,8 +164,10 @@ match their launcher, so the dock shows the wrong icon or a generic one.
 
 Each web app's launcher, `io.github.orhunakkan.WebToApp.<app>.desktop`, runs
 `web-to-app run <app>`. That replaces itself with Google Chrome in app mode
-(`--app=<address>`), using the app's own profile folder, so the window has no
-tabs or address bar and its sign-ins are its own.
+(`--app=<address>`), using either the app's own profile folder
+(`--user-data-dir`) or your main Google Chrome profile
+(`--profile-directory=Default`) when **Use Your Google Chrome Profile** is
+enabled, so the window has no tabs or address bar.
 
 On Wayland, Chrome names an app window after its address: the host, then the
 path with `/` turned into `_`, then the profile, as in
@@ -187,10 +194,13 @@ wget -O ~/Downloads/google-chrome.deb https://dl.google.com/linux/direct/google-
 sudo apt install ~/Downloads/google-chrome.deb
 ```
 
-**The dock shows Chrome's icon instead of the app's.** Run
-`web-to-app refresh` to rewrite every launcher, then open the app again. If it
-keeps happening after a Chrome update, Chrome may have changed how it names
-app windows; compare the ID in the "Phase 0 results" of
+**The dock shows Chrome's icon (or another launcher's icon) instead of the app's.**
+Run `web-to-app refresh` to rewrite every launcher, then open the app again. If
+you previously installed the same site from Chrome's own "Install app" menu,
+remove Chrome's `chrome-*.desktop` file in `~/.local/share/applications/`—it
+shares the same `StartupWMClass` and can compete for the dock icon. If it keeps
+happening after a Chrome update, Chrome may have changed how it names app
+windows; compare the ID in the "Phase 0 results" of
 [PLAN-switch-to-chrome.md](PLAN-switch-to-chrome.md) with what Chrome reports
 now:
 
