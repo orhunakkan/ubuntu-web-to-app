@@ -27,7 +27,14 @@ class TempHome(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
-        patcher = mock.patch.dict(os.environ, {"XDG_DATA_HOME": str(root / "data"), "XDG_CACHE_HOME": str(root / "cache")})
+        patcher = mock.patch.dict(
+            os.environ,
+            {
+                "XDG_DATA_HOME": str(root / "data"),
+                "XDG_CACHE_HOME": str(root / "cache"),
+                "XDG_CONFIG_HOME": str(root / "config"),
+            },
+        )
         patcher.start()
         self.addCleanup(patcher.stop)
         # Never touch the real dock while testing.
@@ -77,9 +84,15 @@ class Slugify(unittest.TestCase):
 
 
 class DesktopFile(TempHome):
-    def test_entry_matches_app_id_and_parses(self):
-        app = store.WebApp(slug="mail", name="Mail\nInjected=1", url="https://mail.example.com/", icon_file="icon-abc.png")
-        text = store.desktop_entry(app, launcher=Path("/opt/my apps/web-to-app"))
+    def test_entry_uses_chrome_directly_when_installed(self):
+        app = store.WebApp(
+            slug="mail",
+            name="Mail\nInjected=1",
+            url="https://mail.example.com/",
+            icon_file="icon-abc.png",
+            use_chrome_profile=True,
+        )
+        text = store.desktop_entry(app, chrome="/usr/bin/google-chrome-stable")
         parser = configparser.ConfigParser(interpolation=None)
         parser.optionxform = str
         parser.read_string(text)
@@ -89,8 +102,33 @@ class DesktopFile(TempHome):
         self.assertEqual(entry["StartupWMClass"], store.window_class(app))
         self.assertEqual(entry["StartupWMClass"], "chrome-mail.example.com__-Default")
         self.assertEqual(entry["StartupNotify"], "true")
-        self.assertEqual(entry["Exec"], '"/opt/my apps/web-to-app" run mail')
+        self.assertEqual(
+            entry["Exec"],
+            "/usr/bin/google-chrome-stable --app=https://mail.example.com/ "
+            "--profile-directory=Default --class=io.github.orhunakkan.WebToApp.mail "
+            "--start-maximized --no-first-run --no-default-browser-check",
+        )
         self.assertTrue(entry["Icon"].endswith("/web-to-app/apps/mail/icon-abc.png"))
+
+    def test_entry_uses_isolated_chrome_args_when_profile_flag_is_false(self):
+        app = store.WebApp(slug="docs", name="Docs", url="https://docs.example.com/a%20b/?q=1&r=2", icon_file="icon-1.png")
+        text = store.desktop_entry(app, chrome="/opt/my chrome/google-chrome")
+        parser = configparser.ConfigParser(interpolation=None)
+        parser.optionxform = str
+        parser.read_string(text)
+        exec_line = parser["Desktop Entry"]["Exec"]
+        self.assertTrue(exec_line.startswith('"/opt/my chrome/google-chrome" '))
+        self.assertIn('"--app=https://docs.example.com/a%%20b/?q=1&r=2"', exec_line)
+        self.assertIn(f"--user-data-dir={app.profile_dir}", exec_line)
+        self.assertIn(f"--disk-cache-dir={app.cache_dir}", exec_line)
+
+    def test_entry_falls_back_to_launcher_when_chrome_missing(self):
+        app = store.WebApp(slug="mail", name="Mail", url="https://mail.example.com/", icon_file="icon-abc.png")
+        text = store.desktop_entry(app, launcher=Path("/opt/my apps/web-to-app"), chrome=None)
+        parser = configparser.ConfigParser(interpolation=None)
+        parser.optionxform = str
+        parser.read_string(text)
+        self.assertEqual(parser["Desktop Entry"]["Exec"], '"/opt/my apps/web-to-app" run mail')
 
     def test_window_class_matches_what_chrome_reported(self):
         # Every row is a URL and the app ID Chrome 159 set on Wayland (Phase 0 results).
@@ -486,12 +524,49 @@ class Browser(TempHome):
             "--no-default-browser-check",
         ])
 
+    def test_prewarm_args(self):
+        self.assertEqual(
+            browser.prewarm_args("/usr/bin/google-chrome-stable"),
+            ["/usr/bin/google-chrome-stable", "--no-startup-window", "--keep-alive-for-test"],
+        )
+
     def test_gnome_extension_metadata(self):
         ext = store.PROGRAM_DIR / "gnome-extension" / "web-to-app@orhunakkan.github.io"
         meta = json.loads((ext / "metadata.json").read_text())
         self.assertEqual(meta["uuid"], "web-to-app@orhunakkan.github.io")
         self.assertIn("50", meta["shell-version"])
         self.assertTrue((ext / "extension.js").is_file())
+
+
+class ChromePrewarm(TempHome):
+    def test_enable_disable_and_cli(self):
+        self.assertFalse(store.is_chrome_prewarm_enabled())
+        with mock.patch.object(browser, "find_chrome", return_value="/usr/bin/google-chrome-stable"):
+            self.assertEqual(cli.main(["prewarm", "on"]), 0)
+        self.assertTrue(store.is_chrome_prewarm_enabled())
+        content = store.autostart_path().read_text()
+        self.assertIn("Exec=/usr/bin/google-chrome-stable --no-startup-window --keep-alive-for-test", content)
+        self.assertIn("NoDisplay=true", content)
+        self.assertIn("X-GNOME-Autostart-enabled=true", content)
+
+        with mock.patch("sys.stdout", io.StringIO()) as stdout:
+            self.assertEqual(cli.main(["prewarm"]), 0)
+        self.assertEqual(stdout.getvalue().strip(), "on")
+
+        # refresh updates the autostart entry when enabled
+        with mock.patch.object(browser, "find_chrome", return_value="/opt/google/chrome/google-chrome"):
+            self.assertEqual(cli.main(["refresh"]), 0)
+        self.assertIn("Exec=/opt/google/chrome/google-chrome --no-startup-window --keep-alive-for-test", store.autostart_path().read_text())
+
+        # unregister removes the autostart entry
+        self.assertEqual(cli.main(["unregister"]), 0)
+        self.assertFalse(store.is_chrome_prewarm_enabled())
+
+    def test_prewarm_on_fails_without_chrome(self):
+        with mock.patch.object(browser, "find_chrome", return_value=None), mock.patch("sys.stderr", io.StringIO()) as stderr:
+            self.assertEqual(cli.main(["prewarm", "on"]), 1)
+        self.assertFalse(store.is_chrome_prewarm_enabled())
+        self.assertIn("Google Chrome isn't installed", stderr.getvalue())
 
 
 class Launch(TempHome):

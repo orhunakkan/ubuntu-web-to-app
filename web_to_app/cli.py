@@ -1,4 +1,4 @@
-"""Command line: web-to-app [run <app> | list | refresh | unregister]."""
+"""Command line: web-to-app [run <app> | list | refresh | prewarm [on|off] | unregister]."""
 
 from __future__ import annotations
 
@@ -8,9 +8,10 @@ from . import __version__, store
 
 USAGE = """\
 usage: web-to-app                 open the Web to App window
-       web-to-app run <app>       start a web app in Google Chrome (what its launcher runs)
+       web-to-app run <app>       start a web app in Google Chrome
        web-to-app list            list your web apps
        web-to-app refresh         rewrite every web app's launcher
+       web-to-app prewarm [on|off] keep Google Chrome warm at login (or show status)
        web-to-app unregister      remove every launcher, keeping the apps' data
 """
 
@@ -36,16 +37,31 @@ def main(argv: list[str]) -> int:
             print(f"{app.slug}\t{app.name}\t{app.url}")
         return 0
     if command == "refresh" and len(argv) == 1:
-        # After installing or moving the program, point every launcher at it,
+        # After installing or moving the program, rewrite every launcher,
         # and clear out what the WebKit window of version 1 kept.
         for app in store.list_apps():
             store.migrate_from_webkit(app)
             store.write_desktop_file(app)
+        if store.is_chrome_prewarm_enabled():
+            store.set_chrome_prewarm(True)
         return 0
+    if command == "prewarm" and len(argv) in (1, 2):
+        if len(argv) == 1:
+            print("on" if store.is_chrome_prewarm_enabled() else "off")
+            return 0
+        if argv[1] == "on":
+            if not store.set_chrome_prewarm(True):
+                print("Google Chrome isn't installed; couldn't enable prewarm.", file=sys.stderr)
+                return 1
+            return 0
+        if argv[1] == "off":
+            store.set_chrome_prewarm(False)
+            return 0
     if command == "unregister" and len(argv) == 1:
         for app in store.list_apps():
             store.set_pinned(app, False)
             app.desktop_path.unlink(missing_ok=True)
+        store.set_chrome_prewarm(False)
         return 0
     print(USAGE, end="", file=sys.stderr)
     return 2

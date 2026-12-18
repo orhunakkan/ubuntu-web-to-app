@@ -43,6 +43,15 @@ def find_chrome() -> str | None:
     return None
 
 
+def prewarm_args(chrome: str) -> list[str]:
+    """The argv that keeps Chrome warm in the background with no open window."""
+    return [
+        chrome,
+        "--no-startup-window",
+        "--keep-alive-for-test",
+    ]
+
+
 def chrome_args(chrome: str, app: store.WebApp) -> list[str]:
     """The argv that opens app in its own Chrome app window."""
     if app.use_chrome_profile:

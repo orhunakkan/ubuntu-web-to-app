@@ -144,15 +144,17 @@ Chrome 159 on Ubuntu 26.04:
 | `~/.local/share/web-to-app/apps/<app>/chrome/` | the app's own Chrome profile: sign-ins, site data, permissions, window size (not created when using your Google Chrome profile) |
 | `~/.cache/web-to-app/<app>/` | Chrome's disk cache for the app (not created when using your Google Chrome profile) |
 | `~/.local/share/applications/io.github.orhunakkan.WebToApp.<app>.desktop` | the app's launcher |
+| `~/.config/autostart/io.github.orhunakkan.WebToApp.chrome-prewarm.desktop` | optional login autostart that keeps Chrome ready in the background |
 | `~/.local/share/gnome-shell/extensions/web-to-app@orhunakkan.github.io/` | GNOME Shell helper that maximizes Web to App windows |
 
 ## Command line
 
 ```text
 web-to-app                 open the Web to App window
-web-to-app run <app>       start a web app in Google Chrome (what its launcher runs)
+web-to-app run <app>       start a web app in Google Chrome
 web-to-app list            list your web apps
 web-to-app refresh         rewrite every web app's launcher
+web-to-app prewarm [on|off] keep Google Chrome warm at login (or show status)
 web-to-app unregister      remove every launcher, keeping the apps' data
 ```
 
@@ -165,19 +167,28 @@ to the `StartupWMClass` of a launcher (or to a launcher's file name).
 Browser-made web apps often share the browser's ID, or get one that doesn't
 match their launcher, so the dock shows the wrong icon or a generic one.
 
-Each web app's launcher, `io.github.orhunakkan.WebToApp.<app>.desktop`, runs
-`web-to-app run <app>`. That replaces itself with Google Chrome in app mode
-(`--app=<address>`, `--start-maximized`), using either the app's own profile
+Each web app's launcher, `io.github.orhunakkan.WebToApp.<app>.desktop`, starts
+Google Chrome directly in app mode (`--app=<address>`, `--start-maximized`)—no
+Python wrapper runs when you click a web app—using either the app's own profile
 folder (`--user-data-dir`) or your main Google Chrome profile
 (`--profile-directory=Default`) when **Use Your Google Chrome Profile** is
-enabled, so the window has no tabs or address bar.
+enabled, so the window has no tabs or address bar. If Chrome isn't installed
+when a launcher is written, it falls back to `web-to-app run <app>`.
+
+To avoid a cold browser start on the first web app you open after logging in,
+`./install.sh` also installs a lightweight autostart entry
+(`io.github.orhunakkan.WebToApp.chrome-prewarm.desktop`) that starts Chrome
+silently in the background with no window (`--no-startup-window --keep-alive-for-test`).
+You can toggle this anytime from Web to App's menu (**Keep Chrome Ready at Login**),
+with `web-to-app prewarm off` / `on`, or skip it with `./install.sh --no-prewarm`.
 
 Because Chrome ignores `--start-maximized` when handing a new app window off to
 an already-running Chrome session, `./install.sh` also installs a small GNOME
 Shell extension (`web-to-app@orhunakkan.github.io`) that maximizes newly opened
-windows whose launcher starts with `io.github.orhunakkan.WebToApp.` (leaving
-regular Chrome and all other native apps untouched). On Wayland, log out and
-back in once after installing so GNOME loads the extension.
+windows whose launcher starts with `io.github.orhunakkan.WebToApp.` as soon as
+they are created (with a `first-frame` fallback, leaving regular Chrome and all
+other native apps untouched). On Wayland, log out and back in once after
+installing so GNOME loads the extension.
 
 On Wayland, Chrome names an app window after its address: the host, then the
 path with `/` turned into `_`, then the profile, as in

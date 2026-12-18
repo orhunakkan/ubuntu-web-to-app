@@ -2,6 +2,7 @@
 # Install Web to App for the current user, or remove it.
 #
 #   ./install.sh               install (or update)
+#   ./install.sh --no-prewarm  install without Chrome login prewarm
 #   ./install.sh --uninstall   remove the program and every web app's launcher
 #
 # Nothing here needs root. Uninstalling keeps your web apps' settings, icons and
@@ -12,8 +13,10 @@ ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
 ID="io.github.orhunakkan.WebToApp"
 EXT_UUID="web-to-app@orhunakkan.github.io"
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
+CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}"
 DEST="$DATA/web-to-app/program"
 APPLICATIONS="$DATA/applications"
+AUTOSTART="$CONFIG/autostart"
 EXT_DIR="$DATA/gnome-shell/extensions/$EXT_UUID"
 BIN="$HOME/.local/bin"
 
@@ -38,7 +41,7 @@ if source and source.lookup("org.gnome.shell", True):
         s.sync()
 PY
     rm -rf "$DEST" "$EXT_DIR"
-    rm -f "$APPLICATIONS/$ID.desktop"
+    rm -f "$APPLICATIONS/$ID.desktop" "$AUTOSTART/$ID.chrome-prewarm.desktop"
     if [ -L "$BIN/web-to-app" ]; then
         rm -f "$BIN/web-to-app"
     fi
@@ -101,8 +104,13 @@ Categories=Utility;
 Keywords=web;website;app;pwa;icon;dock;launcher;
 EOF
 
-# Point every existing web app's launcher at this copy of the program.
+# Point every existing web app's launcher directly at Google Chrome.
 "$DEST/bin/web-to-app" refresh
+if [ "${1:-}" = "--no-prewarm" ]; then
+    "$DEST/bin/web-to-app" prewarm off
+else
+    "$DEST/bin/web-to-app" prewarm on
+fi
 if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database "$APPLICATIONS" 2>/dev/null || true
 fi

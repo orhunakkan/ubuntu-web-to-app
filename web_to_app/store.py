@@ -9,6 +9,7 @@ Each web app gets:
                                                         use_chrome_profile is True)
   ~/.cache/web-to-app/<slug>/                           Chrome's disk cache (omitted when True)
   ~/.local/share/applications/io.github.orhunakkan.WebToApp.<slug>.desktop
+  ~/.config/autostart/io.github.orhunakkan.WebToApp.chrome-prewarm.desktop (optional)
 
 A web app's window is a Google Chrome app window (see browser.py). Chrome, not
 this program, picks the ID that window reports to GNOME: on Wayland it is made
@@ -47,12 +48,20 @@ def cache_home() -> Path:
     return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
 
 
+def config_home() -> Path:
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+
+
 def apps_dir() -> Path:
     return data_home() / "web-to-app" / "apps"
 
 
 def desktop_dir() -> Path:
     return data_home() / "applications"
+
+
+def autostart_path() -> Path:
+    return config_home() / "autostart" / f"{APP_ID}.chrome-prewarm.desktop"
 
 
 @dataclass
@@ -197,8 +206,18 @@ def _exec_arg(arg: str) -> str:
     return '"' + escaped.replace("\\", "\\\\") + '"'
 
 
-def desktop_entry(app: WebApp, launcher: Path = LAUNCHER) -> str:
-    exec_line = " ".join(_exec_arg(a) for a in (str(launcher), "run", app.slug))
+_AUTO = object()
+
+
+def desktop_entry(app: WebApp, launcher: Path = LAUNCHER, chrome: str | None | object = _AUTO) -> str:
+    from . import browser
+
+    resolved_chrome = browser.find_chrome() if chrome is _AUTO else chrome
+    if resolved_chrome:
+        exec_args = browser.chrome_args(resolved_chrome, app)
+    else:
+        exec_args = [str(launcher), "run", app.slug]
+    exec_line = " ".join(_exec_arg(a) for a in exec_args)
     lines = [
         "[Desktop Entry]",
         "Type=Application",
@@ -214,6 +233,43 @@ def desktop_entry(app: WebApp, launcher: Path = LAUNCHER) -> str:
         "",
     ]
     return "\n".join(lines)
+
+
+def prewarm_desktop_entry(chrome: str) -> str:
+    from . import browser
+
+    exec_line = " ".join(_exec_arg(a) for a in browser.prewarm_args(chrome))
+    lines = [
+        "[Desktop Entry]",
+        "Type=Application",
+        "Name=Web to App Chrome Prewarm",
+        "Comment=Keep Google Chrome ready in the background so web apps open faster",
+        f"Exec={exec_line}",
+        "Terminal=false",
+        "NoDisplay=true",
+        "X-GNOME-Autostart-enabled=true",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def is_chrome_prewarm_enabled() -> bool:
+    return autostart_path().is_file()
+
+
+def set_chrome_prewarm(enabled: bool, chrome: str | None | object = _AUTO) -> bool:
+    path = autostart_path()
+    if not enabled:
+        path.unlink(missing_ok=True)
+        return False
+    from . import browser
+
+    resolved_chrome = browser.find_chrome() if chrome is _AUTO else chrome
+    if not resolved_chrome:
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _write_atomic(path, prewarm_desktop_entry(resolved_chrome).encode())
+    return True
 
 
 def _app_from_json(slug: str, data: dict) -> WebApp:

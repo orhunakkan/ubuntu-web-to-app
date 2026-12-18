@@ -15,8 +15,16 @@ function isWebApp(window) {
     return Boolean(id && id.startsWith(APP_ID_PREFIX) && id !== MANAGER_DESKTOP_ID);
 }
 
+function isMaximized(window) {
+    if (typeof window.is_maximized === 'function')
+        return window.is_maximized();
+    if (typeof window.get_maximized === 'function')
+        return window.get_maximized() === Meta.MaximizeFlags.BOTH;
+    return false;
+}
+
 function maximizeWindow(window) {
-    if (!window.can_maximize())
+    if (!window.can_maximize() || isMaximized(window))
         return;
     if (window.maximize.length === 0)
         window.maximize();
@@ -28,26 +36,44 @@ export default class WebToAppExtension extends Extension {
     enable() {
         this._pending = new Map();
         this._createdId = global.display.connect('window-created', (_display, window) => {
+            // Try immediately so Wayland configures the window maximized before
+            // Chrome renders its first frame, avoiding a visible resize jump.
+            if (isWebApp(window))
+                maximizeWindow(window);
+
             const actor = window.get_compositor_private();
-            if (!actor)
-                return;
             const cleanup = () => {
-                const ids = this._pending.get(actor);
-                if (!ids)
+                const entry = this._pending.get(window);
+                if (!entry)
                     return;
-                this._pending.delete(actor);
-                actor.disconnect(ids.firstFrame);
-                actor.disconnect(ids.destroy);
+                this._pending.delete(window);
+                window.disconnect(entry.wmClass);
+                window.disconnect(entry.unmanaged);
+                if (entry.actor) {
+                    entry.actor.disconnect(entry.firstFrame);
+                    entry.actor.disconnect(entry.destroy);
+                }
             };
-            const ids = {
-                firstFrame: actor.connect('first-frame', () => {
-                    cleanup();
+
+            const entry = {
+                actor,
+                wmClass: window.connect('notify::wm-class', () => {
                     if (isWebApp(window))
                         maximizeWindow(window);
                 }),
-                destroy: actor.connect('destroy', cleanup),
+                unmanaged: window.connect('unmanaged', cleanup),
+                firstFrame: 0,
+                destroy: 0,
             };
-            this._pending.set(actor, ids);
+            if (actor) {
+                entry.firstFrame = actor.connect('first-frame', () => {
+                    cleanup();
+                    if (isWebApp(window))
+                        maximizeWindow(window);
+                });
+                entry.destroy = actor.connect('destroy', cleanup);
+            }
+            this._pending.set(window, entry);
         });
     }
 
@@ -57,9 +83,13 @@ export default class WebToAppExtension extends Extension {
             this._createdId = null;
         }
         if (this._pending) {
-            for (const [actor, ids] of this._pending) {
-                actor.disconnect(ids.firstFrame);
-                actor.disconnect(ids.destroy);
+            for (const [window, entry] of this._pending) {
+                window.disconnect(entry.wmClass);
+                window.disconnect(entry.unmanaged);
+                if (entry.actor) {
+                    entry.actor.disconnect(entry.firstFrame);
+                    entry.actor.disconnect(entry.destroy);
+                }
             }
             this._pending.clear();
             this._pending = null;

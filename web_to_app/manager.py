@@ -561,6 +561,7 @@ class MainWindow(Adw.ApplicationWindow):
         add = Gtk.Button(icon_name="list-add-symbolic", tooltip_text="New Web App (Ctrl+N)", action_name="win.new")
         header.pack_start(add)
         menu = Gio.Menu()
+        menu.append("Keep Chrome Ready at Login", "app.prewarm")
         menu.append("About Web to App", "app.about")
         header.pack_end(Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu, tooltip_text="Menu", primary=True))
         toolbar.add_top_bar(header)
@@ -698,7 +699,16 @@ class ManagerApplication(Adw.Application):
             self.add_action(action)
             if accels:
                 self.set_accels_for_action(f"app.{name}", accels)
+        prewarm = Gio.SimpleAction.new_stateful(
+            "prewarm", None, GLib.Variant.new_boolean(store.is_chrome_prewarm_enabled())
+        )
+        prewarm.connect("change-state", self._on_prewarm)
+        self.add_action(prewarm)
         self.set_accels_for_action("win.new", ["<Control>n"])
+
+    def _on_prewarm(self, action, value) -> None:
+        enabled = store.set_chrome_prewarm(value.get_boolean())
+        action.set_state(GLib.Variant.new_boolean(enabled))
 
     def do_activate(self):
         window = self.get_active_window() or MainWindow(self)
