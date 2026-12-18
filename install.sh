@@ -17,6 +17,7 @@ CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}"
 DEST="$DATA/web-to-app/program"
 APPLICATIONS="$DATA/applications"
 AUTOSTART="$CONFIG/autostart"
+CHROME_POLICY="/etc/opt/chrome/policies/managed/web-to-app.json"
 EXT_DIR="$DATA/gnome-shell/extensions/$EXT_UUID"
 BIN="$HOME/.local/bin"
 
@@ -42,6 +43,15 @@ if source and source.lookup("org.gnome.shell", True):
 PY
     rm -rf "$DEST" "$EXT_DIR"
     rm -f "$APPLICATIONS/$ID.desktop" "$AUTOSTART/$ID.chrome-prewarm.desktop"
+    if [ -f "$CHROME_POLICY" ]; then
+        if rm -f "$CHROME_POLICY" 2>/dev/null; then
+            :
+        elif command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+            sudo -n rm -f "$CHROME_POLICY" || true
+        else
+            echo "Note: run 'sudo rm -f $CHROME_POLICY' to remove the Chrome background/notification policy."
+        fi
+    fi
     if [ -L "$BIN/web-to-app" ]; then
         rm -f "$BIN/web-to-app"
     fi
@@ -115,6 +125,19 @@ if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database "$APPLICATIONS" 2>/dev/null || true
 fi
 
+# Install Chrome managed policy so backgrounded web apps stay live (no freezing/throttling)
+# and desktop notifications are allowed globally across all Web to App sites.
+policy_needs_sudo=""
+if "$DEST/bin/web-to-app" sync-policy 2>/dev/null; then
+    :
+elif command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+    sudo -n mkdir -p "$(dirname "$CHROME_POLICY")"
+    "$DEST/bin/web-to-app" sync-policy --print | sudo -n tee "$CHROME_POLICY" >/dev/null
+    sudo -n chmod 644 "$CHROME_POLICY"
+else
+    policy_needs_sudo=1
+fi
+
 # Install and enable the GNOME Shell helper that starts Web to App windows maximized
 # even when Chrome opens them inside an already-running browser session.
 ext_needs_relogin=""
@@ -147,6 +170,9 @@ PY
 fi
 
 echo "Installed Web to App. Open it from the app grid, or run: web-to-app"
+if [ -n "$policy_needs_sudo" ]; then
+    echo "Optional: run 'sudo $BIN/web-to-app sync-policy' so Chrome keeps background web apps live and allows notifications."
+fi
 if [ -n "$ext_needs_relogin" ]; then
     echo "Log out and back in once so GNOME loads the Web to App window-maximize helper."
 fi

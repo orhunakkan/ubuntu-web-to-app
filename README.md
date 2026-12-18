@@ -145,17 +145,20 @@ Chrome 159 on Ubuntu 26.04:
 | `~/.cache/web-to-app/<app>/` | Chrome's disk cache for the app (not created when using your Google Chrome profile) |
 | `~/.local/share/applications/io.github.orhunakkan.WebToApp.<app>.desktop` | the app's launcher |
 | `~/.config/autostart/io.github.orhunakkan.WebToApp.chrome-prewarm.desktop` | optional login autostart that keeps Chrome ready in the background |
+| `/etc/opt/chrome/policies/managed/web-to-app.json` | optional Chrome policy disabling background freezing/throttling and allowing web app notifications |
 | `~/.local/share/gnome-shell/extensions/web-to-app@orhunakkan.github.io/` | GNOME Shell helper that maximizes Web to App windows |
 
 ## Command line
 
 ```text
-web-to-app                 open the Web to App window
-web-to-app run <app>       start a web app in Google Chrome
-web-to-app list            list your web apps
-web-to-app refresh         rewrite every web app's launcher
-web-to-app prewarm [on|off] keep Google Chrome warm at login (or show status)
-web-to-app unregister      remove every launcher, keeping the apps' data
+web-to-app                      open the Web to App window
+web-to-app run <app>            start a web app in Google Chrome
+web-to-app list                 list your web apps
+web-to-app refresh              rewrite every web app's launcher
+web-to-app prewarm [on|off]     keep Google Chrome warm at login (or show status)
+web-to-app sync-policy [--print|--remove]
+                                write/print/remove Chrome background & notification policy
+web-to-app unregister           remove every launcher, keeping the apps' data
 ```
 
 `<app>` is the short name in the first column of `web-to-app list`.
@@ -174,6 +177,16 @@ folder (`--user-data-dir`) or your main Google Chrome profile
 (`--profile-directory=Default`) when **Use Your Google Chrome Profile** is
 enabled, so the window has no tabs or address bar. If Chrome isn't installed
 when a launcher is written, it falls back to `web-to-app run <app>`.
+
+To keep backgrounded or covered web apps receiving live updates and desktop
+notifications without needing manual reloads (`F5`), Web to App passes
+`--disable-background-timer-throttling`,
+`--disable-backgrounding-occluded-windows`, and
+`--disable-renderer-backgrounding` to Chrome and can also install a Chrome
+managed policy (`/etc/opt/chrome/policies/managed/web-to-app.json`) that
+disables background tab freezing and intensive wake-up throttling while adding
+all your web apps to `TabDiscardingExceptions` and
+`NotificationsAllowedForUrls` (`sudo web-to-app sync-policy`).
 
 To avoid a cold browser start on the first web app you open after logging in,
 `./install.sh` also installs a lightweight autostart entry

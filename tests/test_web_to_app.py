@@ -106,7 +106,9 @@ class DesktopFile(TempHome):
             entry["Exec"],
             "/usr/bin/google-chrome-stable --app=https://mail.example.com/ "
             "--profile-directory=Default --class=io.github.orhunakkan.WebToApp.mail "
-            "--start-maximized --no-first-run --no-default-browser-check",
+            "--start-maximized --no-first-run --no-default-browser-check "
+            "--disable-background-timer-throttling --disable-backgrounding-occluded-windows "
+            "--disable-renderer-backgrounding",
         )
         self.assertTrue(entry["Icon"].endswith("/web-to-app/apps/mail/icon-abc.png"))
 
@@ -509,6 +511,7 @@ class Browser(TempHome):
                 "--start-maximized",
                 "--no-first-run",
                 "--no-default-browser-check",
+                *browser.KEEP_ALIVE_FLAGS,
             ])
 
 
@@ -522,12 +525,18 @@ class Browser(TempHome):
             "--start-maximized",
             "--no-first-run",
             "--no-default-browser-check",
+            *browser.KEEP_ALIVE_FLAGS,
         ])
 
     def test_prewarm_args(self):
         self.assertEqual(
             browser.prewarm_args("/usr/bin/google-chrome-stable"),
-            ["/usr/bin/google-chrome-stable", "--no-startup-window", "--keep-alive-for-test"],
+            [
+                "/usr/bin/google-chrome-stable",
+                "--no-startup-window",
+                "--keep-alive-for-test",
+                *browser.KEEP_ALIVE_FLAGS,
+            ],
         )
 
     def test_gnome_extension_metadata(self):
@@ -545,7 +554,12 @@ class ChromePrewarm(TempHome):
             self.assertEqual(cli.main(["prewarm", "on"]), 0)
         self.assertTrue(store.is_chrome_prewarm_enabled())
         content = store.autostart_path().read_text()
-        self.assertIn("Exec=/usr/bin/google-chrome-stable --no-startup-window --keep-alive-for-test", content)
+        self.assertIn(
+            "Exec=/usr/bin/google-chrome-stable --no-startup-window --keep-alive-for-test "
+            "--disable-background-timer-throttling --disable-backgrounding-occluded-windows "
+            "--disable-renderer-backgrounding",
+            content,
+        )
         self.assertIn("NoDisplay=true", content)
         self.assertIn("X-GNOME-Autostart-enabled=true", content)
 
@@ -556,7 +570,12 @@ class ChromePrewarm(TempHome):
         # refresh updates the autostart entry when enabled
         with mock.patch.object(browser, "find_chrome", return_value="/opt/google/chrome/google-chrome"):
             self.assertEqual(cli.main(["refresh"]), 0)
-        self.assertIn("Exec=/opt/google/chrome/google-chrome --no-startup-window --keep-alive-for-test", store.autostart_path().read_text())
+        self.assertIn(
+            "Exec=/opt/google/chrome/google-chrome --no-startup-window --keep-alive-for-test "
+            "--disable-background-timer-throttling --disable-backgrounding-occluded-windows "
+            "--disable-renderer-backgrounding",
+            store.autostart_path().read_text(),
+        )
 
         # unregister removes the autostart entry
         self.assertEqual(cli.main(["unregister"]), 0)
@@ -567,6 +586,41 @@ class ChromePrewarm(TempHome):
             self.assertEqual(cli.main(["prewarm", "on"]), 1)
         self.assertFalse(store.is_chrome_prewarm_enabled())
         self.assertIn("Google Chrome isn't installed", stderr.getvalue())
+
+
+class ChromePolicy(TempHome):
+    def test_policy_builds_unique_origins_and_global_flags(self):
+        store.save_app(store.WebApp(slug="gmail", name="Gmail", url="https://mail.google.com/mail/u/0/"), b"x")
+        store.save_app(store.WebApp(slug="local", name="Local", url="http://localhost:8080/app"), b"x")
+        store.save_app(store.WebApp(slug="gmail_other", name="Gmail 2", url="https://mail.google.com/chat/"), b"x")
+        policy = store.chrome_policy()
+        self.assertFalse(policy["BackgroundTabFreezingEnabled"])
+        self.assertFalse(policy["IntensiveWakeUpThrottlingEnabled"])
+        self.assertTrue(policy["BackgroundModeEnabled"])
+        self.assertEqual(policy["TabDiscardingExceptions"], ["http://localhost:8080/*", "https://mail.google.com/*"])
+        self.assertEqual(policy["NotificationsAllowedForUrls"], ["http://localhost:8080", "https://mail.google.com"])
+
+    def test_write_print_and_remove_policy_cli(self):
+        store.save_app(store.WebApp(slug="chat", name="Chat", url="https://chat.google.com/"), b"x")
+        policy_file = Path(self.tmp.name) / "etc" / "web-to-app.json"
+        with mock.patch.object(store, "CHROME_POLICY_PATH", policy_file):
+            with mock.patch("sys.stdout", io.StringIO()) as stdout:
+                self.assertEqual(cli.main(["sync-policy", "--print"]), 0)
+            printed = json.loads(stdout.getvalue())
+            self.assertEqual(printed["NotificationsAllowedForUrls"], ["https://chat.google.com"])
+
+            self.assertEqual(cli.main(["sync-policy"]), 0)
+            self.assertTrue(policy_file.is_file())
+            self.assertEqual(json.loads(policy_file.read_text()), printed)
+
+            self.assertEqual(cli.main(["sync-policy", "--remove"]), 0)
+            self.assertFalse(policy_file.exists())
+
+    def test_sync_policy_handles_permission_error(self):
+        with mock.patch.object(store, "write_chrome_policy", return_value=False), \
+                mock.patch("sys.stderr", io.StringIO()) as stderr:
+            self.assertEqual(cli.main(["sync-policy"]), 1)
+        self.assertIn("sudo web-to-app sync-policy", stderr.getvalue())
 
 
 class Launch(TempHome):

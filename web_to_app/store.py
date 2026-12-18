@@ -27,6 +27,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import pwd
 import re
 import shutil
 from dataclasses import asdict, dataclass, field
@@ -38,6 +39,7 @@ APP_ID_PREFIX = APP_ID + "."
 
 PROGRAM_DIR = Path(__file__).resolve().parent.parent
 LAUNCHER = PROGRAM_DIR / "bin" / "web-to-app"
+CHROME_POLICY_PATH = Path("/etc/opt/chrome/policies/managed/web-to-app.json")
 
 
 def data_home() -> Path:
@@ -270,6 +272,68 @@ def set_chrome_prewarm(enabled: bool, chrome: str | None | object = _AUTO) -> bo
     path.parent.mkdir(parents=True, exist_ok=True)
     _write_atomic(path, prewarm_desktop_entry(resolved_chrome).encode())
     return True
+
+
+def _apps_for_policy(apps: list[WebApp] | None) -> list[WebApp]:
+    if apps is not None:
+        return apps
+    # When invoked via `sudo web-to-app sync-policy`, read the invoking user's apps.
+    sudo_user = os.environ.get("SUDO_USER")
+    if sudo_user and not os.environ.get("XDG_DATA_HOME") and os.geteuid() == 0:
+        try:
+            user_home = Path(pwd.getpwnam(sudo_user).pw_dir)
+            root = user_home / ".local" / "share" / "web-to-app" / "apps"
+            if root.is_dir():
+                found = []
+                for entry in root.iterdir():
+                    try:
+                        found.append(_app_from_json(entry.name, json.loads((entry / "app.json").read_text())))
+                    except (OSError, ValueError, TypeError):
+                        continue
+                return sorted(found, key=lambda a: a.name.casefold())
+        except KeyError:
+            pass
+    return list_apps()
+
+
+def chrome_policy(apps: list[WebApp] | None = None) -> dict:
+    """Chrome managed policy keeping web apps live in the background and allowing notifications."""
+    origins: set[str] = set()
+    for app in _apps_for_policy(apps):
+        parts = urlsplit(app.url)
+        if parts.scheme in ("http", "https") and parts.netloc:
+            origins.add(f"{parts.scheme}://{parts.netloc}")
+    sorted_origins = sorted(origins)
+    return {
+        "BackgroundTabFreezingEnabled": False,
+        "IntensiveWakeUpThrottlingEnabled": False,
+        "BackgroundModeEnabled": True,
+        "TabDiscardingExceptions": [f"{origin}/*" for origin in sorted_origins],
+        "NotificationsAllowedForUrls": sorted_origins,
+    }
+
+
+def write_chrome_policy(path: Path | None = None, apps: list[WebApp] | None = None) -> bool:
+    """Write the Chrome managed policy JSON. Returns False if permission is denied."""
+    target = path if path is not None else CHROME_POLICY_PATH
+    payload = (json.dumps(chrome_policy(apps), indent=2) + "\n").encode()
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        _write_atomic(target, payload)
+        target.chmod(0o644)
+        return True
+    except PermissionError:
+        return False
+
+
+def remove_chrome_policy(path: Path | None = None) -> bool:
+    """Remove the Chrome managed policy JSON. Returns False if permission is denied."""
+    target = path if path is not None else CHROME_POLICY_PATH
+    try:
+        target.unlink(missing_ok=True)
+        return True
+    except PermissionError:
+        return False
 
 
 def _app_from_json(slug: str, data: dict) -> WebApp:

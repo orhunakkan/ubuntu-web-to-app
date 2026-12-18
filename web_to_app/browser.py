@@ -13,6 +13,9 @@ use_chrome_profile is set, it shares the user's main Google Chrome profile
   --start-maximized            open the window maximized (for fresh Chrome processes)
   --no-first-run               skip Chrome's welcome pages in a new profile
   --no-default-browser-check   don't ask each app's profile to become the default browser
+  --disable-background-timer-throttling    keep timers/live updates running in background windows
+  --disable-backgrounding-occluded-windows don't treat covered/maximized app windows as hidden
+  --disable-renderer-backgrounding         keep background app renderers active for notifications
 
 On Wayland Chrome ignores --class and names an app window after its address,
 for example chrome-web.whatsapp.com__-Default (measured with Chrome 159; see the
@@ -33,6 +36,13 @@ from . import store
 
 CHROME_CANDIDATES = ("google-chrome-stable", "google-chrome", "/opt/google/chrome/google-chrome")
 
+# Keep backgrounded/occluded web app windows updating live and firing notifications.
+KEEP_ALIVE_FLAGS = (
+    "--disable-background-timer-throttling",
+    "--disable-backgrounding-occluded-windows",
+    "--disable-renderer-backgrounding",
+)
+
 
 def find_chrome() -> str | None:
     """The path of Google Chrome, or None if it isn't installed."""
@@ -49,6 +59,7 @@ def prewarm_args(chrome: str) -> list[str]:
         chrome,
         "--no-startup-window",
         "--keep-alive-for-test",
+        *KEEP_ALIVE_FLAGS,
     ]
 
 
@@ -63,6 +74,7 @@ def chrome_args(chrome: str, app: store.WebApp) -> list[str]:
             "--start-maximized",
             "--no-first-run",
             "--no-default-browser-check",
+            *KEEP_ALIVE_FLAGS,
         ]
     return [
         chrome,
@@ -73,6 +85,7 @@ def chrome_args(chrome: str, app: store.WebApp) -> list[str]:
         "--start-maximized",
         "--no-first-run",
         "--no-default-browser-check",
+        *KEEP_ALIVE_FLAGS,
     ]
 
 

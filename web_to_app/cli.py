@@ -1,18 +1,21 @@
-"""Command line: web-to-app [run <app> | list | refresh | prewarm [on|off] | unregister]."""
+"""Command line: web-to-app [run <app> | list | refresh | prewarm [on|off] | sync-policy [--print|--remove] | unregister]."""
 
 from __future__ import annotations
 
+import json
 import sys
 
 from . import __version__, store
 
 USAGE = """\
-usage: web-to-app                 open the Web to App window
-       web-to-app run <app>       start a web app in Google Chrome
-       web-to-app list            list your web apps
-       web-to-app refresh         rewrite every web app's launcher
-       web-to-app prewarm [on|off] keep Google Chrome warm at login (or show status)
-       web-to-app unregister      remove every launcher, keeping the apps' data
+usage: web-to-app                      open the Web to App window
+       web-to-app run <app>            start a web app in Google Chrome
+       web-to-app list                 list your web apps
+       web-to-app refresh              rewrite every web app's launcher
+       web-to-app prewarm [on|off]     keep Google Chrome warm at login (or show status)
+       web-to-app sync-policy [--print|--remove]
+                                       write/print/remove Chrome background & notification policy
+       web-to-app unregister           remove every launcher, keeping the apps' data
 """
 
 
@@ -56,6 +59,26 @@ def main(argv: list[str]) -> int:
             return 0
         if argv[1] == "off":
             store.set_chrome_prewarm(False)
+            return 0
+    if command == "sync-policy" and len(argv) in (1, 2):
+        if len(argv) == 2 and argv[1] == "--print":
+            print(json.dumps(store.chrome_policy(), indent=2))
+            return 0
+        if len(argv) == 2 and argv[1] == "--remove":
+            if not store.remove_chrome_policy():
+                print(
+                    f"Permission denied removing {store.CHROME_POLICY_PATH}. Run with sudo.",
+                    file=sys.stderr,
+                )
+                return 1
+            return 0
+        if len(argv) == 1:
+            if not store.write_chrome_policy():
+                print(
+                    f"Permission denied writing {store.CHROME_POLICY_PATH}. Run: sudo web-to-app sync-policy",
+                    file=sys.stderr,
+                )
+                return 1
             return 0
     if command == "unregister" and len(argv) == 1:
         for app in store.list_apps():
